@@ -39,7 +39,7 @@
 - 官方专题页没有日期，1,050 首中只有 13 首有可核实的官方周数事件；其余只显示最高档空心阶梯。
 - 点数只覆盖前 50 名；不做总点数、平均点数、份额、HHI/Gini/熵。
 - 未做浏览器自动化回归（仅本地 1440px / 390px 截图与 console 检查）；未做 Lighthouse/真机性能验收。
-- GitHub Pages 已启用（Source = GitHub Actions），尚未完成首次线上部署。
+- GitHub Pages 已通过 GitHub Actions 完成首次线上部署。
 
 ## [0.2.0-design] - 2026-12-15
 

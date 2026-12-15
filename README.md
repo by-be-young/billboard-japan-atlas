@@ -4,7 +4,7 @@
 
 **当前状态：M2 首版可运行。** 8 周 Hot 100 种子数据、227 首单曲档案（217 首轨迹）、1,050 首官方流媒体里程碑索引、13 条官方周数事件已接入；首页、周榜、里程碑、单曲档案、统计口径与 404 页面均已可访问。
 
-- 在线站点：GitHub Pages（`https://by-be-young.github.io/billboard-japan-atlas/`，以 Actions 实际部署结果为准）
+- 在线站点：`https://by-be-young.github.io/billboard-japan-atlas/`（GitHub Actions 已部署）
 - 仓库：`https://github.com/by-be-young/billboard-japan-atlas`
 - 设计文档：`docs/01`—`docs/15`
 - 非商业粉丝项目，与 Billboard JAPAN / 株式会社阪神コンテンツリンク无关联。
@@ -131,7 +131,7 @@ billboard-japan-atlas/
 2. `npm ci` → `npm run typecheck` → `npm run build`（`VITE_BASE=/<repo>/`）；
 3. 上传 `dist` 并部署到 `github-pages` environment。
 
-仓库 Settings → Pages 的 Source 需设为 **GitHub Actions**。当前路由使用 `createWebHashHistory`，深层链接不会 404；自定义域名 `atlas.be-young.top` 为后续可选项。
+仓库 Settings → Pages 的 Source 已设为 **GitHub Actions**。当前路由使用 `createWebHashHistory`，深层链接不会 404；自定义域名 `atlas.be-young.top` 为后续可选项。
 
 ## 7. 文档地图
 
