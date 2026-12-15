@@ -2,6 +2,38 @@
 
 本项目从设计阶段开始记录。格式参考 Keep a Changelog，版本遵循 SemVer。
 
+## [0.2.0-design] - 2026-12-15
+
+### Added
+
+- 新增文档 14：流媒体里程碑与单曲成绩统计口径。
+- 官方专题页 5087 调研：337 位艺人、1,050 首歌、最高档分布。
+- Daily News 里程碑路径：周报 `■N億回突破`、单曲稿 `チャートインN週目`、索引分页与标题过滤。
+- `fact_streaming_milestone`、`fact_streaming_status`、`fact_hit_cohort`、`dim_streaming_regime`。
+- 五种周数口径：`official_stated` / `official_chart` / `computed_chart` / `computed_span` / `computed_release`。
+- 可比性矩阵：阈值 × regime × weeks_family × cohort。
+- 第 6 个 3D 场景「里程碑阶梯」与 2D 等价视图。
+
+### Changed
+
+- 统计口径：删除 `points_sum`、`avg_points`、`points_total`、`points_top10_share`、`hhi`、`gini`、`entropy`；点数只做单曲自身轨迹与合格 cohort 对比。
+- 首页「本周脉冲」改为新进/换手/Top10 留存；歌手页改用上榜曲数/在榜周数合计。
+- 数据量估算：5,600 榜单页 + 2,500 新闻索引页 + 400–600 篇里程碑稿，约 3.5 小时。
+- 项目计划：14 份文档、53 人日、15 条风险；M1 增加新闻里程碑管线。
+- 数据契约：单曲 JSON 增加 `streaming_milestones`；搜索索引末位改为 `highest_milestone`。
+- 测试：增加里程碑周数、口径冲突、跨 regime 不可比、空心阶梯等用例。
+
+### Fixed
+
+- 明确 `computed_chart`（在榜周去重）与 `computed_span`（日历跨度）的区别，避免中途掉榜时多算。
+- 明确专题页只证明「到过」，不生成日期事件。
+
+### Known limitations
+
+- 新闻回溯覆盖尚未逐页验证；2019–2023 以单曲稿为主。
+- 专题页只有最高档，低档位日期可能缺失。
+- 尚未开始代码实现（M1 起）。
+
 ## [0.1.0-design] - 2026-12-15
 
 ### Added
