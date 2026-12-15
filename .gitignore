@@ -19,6 +19,12 @@ __pycache__/
 data/raw/
 public/data/
 *.parquet.tmp
+.cache/
+
+# 本地视觉检查
+.preview/
+.preview-check.mjs
+.mobile-check.mjs
 
 # 环境与密钥
 .env
