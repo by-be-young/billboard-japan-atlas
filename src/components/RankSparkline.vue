@@ -58,7 +58,7 @@ const lastPoint = computed(() => [...points.value].reverse().find(Boolean) ?? nu
     :viewBox="`0 0 ${width} ${height}`"
     :style="{ width: `${width}px`, height: `${height}px` }"
     role="img"
-    aria-label="近八周名次轨迹"
+    :aria-label="`近 ${values.length} 周名次轨迹`"
   >
     <defs>
       <linearGradient :id="gradientId" x1="0" y1="0" x2="1" y2="0">

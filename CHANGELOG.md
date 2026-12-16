@@ -2,6 +2,39 @@
 
 本项目从设计阶段开始记录。格式参考 Keep a Changelog，版本遵循 SemVer。
 
+## [0.4.0] - 2026-12-16
+
+### Added
+
+- **Hot 100 窗口从 8 周扩到 102 周**（2025-01-01 → 2026-12-09）：沿 `＜ LastWeek` 链回溯，周差 ≠ 7 天直接抛异常；`chart.json` 升 schema 2，新增 `coverage.weeks_in_window / window_from / window_to`、`entries[].sparkline`（102 周 dense）、`weekly[101]` 周脉冲（new / exits / top10_retention / turnover，无点数汇总）。
+- **周报突破事件管线**：`search/dailynews.json?search_word=ストリーミングまとめ` 106 篇周报，状态机解析 804 条（1 篇标题与正文数量不符以正文为准），去重后与 13 条 FEATURED 合并为 **810 条**带日期事件；日期优先取 `集計期間` 结束日 + 3 天，其次 `YYYY年M月D日公開`，再次按发布日推周三。
+- **Streaming Songs 124 周锚点**（2024-07-31 → 2026-12-09）：解析 `チャートイン：N`，按「精确 (title, artist) → 全期唯一标题 → 去括号唯一」匹配。
+- **周数解析链**：`official_stated` 13 / `official_chart` 207 / `computed_chart` 152 / 未解析 438（`never_on_streaming_chart_in_window` 375、`first_stream_appearance_after_event` 27、`chart_page_not_published` 36），恒等式校验 207 ok / 0 mismatched。
+- **里程碑页新增「周数事件库」**：13 档阈值覆盖率条、搜索、4 个证据过滤器（全部 / 官方证据 / 在榜周推算 / 无周数）、阈值与 regime 下拉、16 条一页的事件表（51 页），默认显示官方证据 220 条。
+- 单曲页事件列表改为自写行：周数或 `— / NO WEEKS`、basis 说明、regime、周报/单曲稿徽标、原文外链；FACTS 侧卡新增窗口内首次/最近在榜、峰值周、最长连续、回榜、Top3/Top10、点数覆盖。
+- `isoWeekNumber()`（ISO-8601 周号）；文档 16（v0.4 数据扩展与覆盖率报告）；docs/14、docs/05 增加 v0.4 实现注记。
+- `.preview/smoke_v04.mjs`：本地 preview + Playwright 桌面/移动双视口 20 组检查。
+
+### Changed
+
+- `songs.json` 升 schema 2：2,231 首（1,385 首稀疏 `trace` + 846 首轻量），聚合字段改为 `peak / peak_date / weeks_in_window / weeks_on_chart / top3_weeks / top10_weeks / longest_run / reentries / points_max / points_available_weeks` 等；`milestones.json` 升 schema 2（`summary` / `regimes` / `featured` 13 / `events` 810 / `status` 1,050）。
+- 首页、周榜、页头页脚全部改为读取动态窗口（`WEEK 50 / WINDOW 102 WEEKS`），周榜筛选项动态为 全部 100 / 有点数 50 / 新进 17。
+- 密集轨迹图表适配 102 周：`RankChart` 最多 7 个刻度，`PointsTrace` 隐藏值标签与缺失 `—` 文本，`RankSparkline` 写入动态 aria-label。
+- 方法论页 index 06 改为「数据边界」6 格：窗口 102 周、轨迹歌曲 1,385、事件 810、可算周数 372、专题状态 1,050、锚点 124 周。
+- 周报事件 `cohort = "unknown"`，仅 FEATURED 保留 `new_release / catalog`；`computed_span` / `computed_release` 本期未启用。
+
+### Fixed
+
+- 周号计算改用 ISO-8601 周号：2026-12-09 显示为第 50 周（旧算法给出 49）。
+- 里程碑事件表默认筛选「官方证据」，避免首屏被 2026-12-16 的 36 条待发布事件（`—`）占满。
+
+### Known limitations
+
+- 2026-12-16 周报的 36 条事件因该期 Streaming Songs 周榜尚未发布暂无周数，下周重跑管线可解析。
+- 锚点窗口起点 2024-07-31 之前首秀的老歌（375 + 27 条）无法读到官方 `チャートイン`，保持未解析。
+- 仍不统计总点数、平均、份额、HHI/Gini/熵；点数只做单曲自身轨迹与合格 cohort。
+- 主 chunk 1.71 MB（gzip 284 kB），Vite 体积警告未处理。
+
 ## [0.3.0] - 2026-12-15
 
 ### Added

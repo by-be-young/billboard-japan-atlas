@@ -6,9 +6,9 @@ import RankHelixScene from '@/components/RankHelixScene.vue'
 import RankChart from '@/components/RankChart.vue'
 import PointsTrace from '@/components/PointsTrace.vue'
 import DeltaBadge from '@/components/DeltaBadge.vue'
-import MilestoneLadderList from '@/components/MilestoneLadderList.vue'
-import { basisLabel, milestones, regimeMeta, songList, songMap, statusById } from '@/lib/data'
+import { basisLabel, chart, milestones, regimeMeta, songList, songMap, statusById } from '@/lib/data'
 import { formatDate, formatNumber } from '@/lib/format'
+import type { MilestoneEvent } from '@/lib/types'
 
 const route = useRoute()
 const id = computed(() => String(route.params.id ?? ''))
@@ -16,14 +16,16 @@ const song = computed(() => songMap[id.value])
 const status = computed(() => statusById.get(id.value))
 const title = computed(() => song.value?.title ?? status.value?.title ?? '未知曲目')
 const artist = computed(() => song.value?.artist ?? status.value?.artist ?? '—')
-const events = computed(() =>
-  milestones.featured.filter((event) => event.song_id === id.value),
+const events = computed<MilestoneEvent[]>(() =>
+  [...(song.value?.events ?? [])].sort(
+    (a, b) => b.date.localeCompare(a.date) || b.threshold - a.threshold,
+  ),
 )
-const hasHistory = computed(
-  () => Boolean(song.value?.has_history && song.value.ranks.some((rank) => rank !== null)),
-)
+const weeksEvents = computed(() => events.value.filter((event) => event.weeks !== null))
+const hasHistory = computed(() => Boolean(song.value?.has_history))
 const highest = computed(() => song.value?.status_highest ?? status.value?.highest ?? null)
 const highestLabel = computed(() => (highest.value ? `${highest.value}億` : null))
+const onLatestChart = computed(() => Boolean(song.value?.last_date === chart.date))
 const statusSteps = computed(() =>
   Array.from({ length: highest.value ?? 0 }, (_, index) => ({
     threshold: index + 1,
@@ -33,22 +35,34 @@ const statusSteps = computed(() =>
 
 const weekRows = computed(() => {
   if (!song.value) return []
-  return song.value.dates
+  const current = song.value
+  return current.dates
     .map((date, index) => {
-      const rank = song.value?.ranks[index] ?? null
-      const points = song.value?.points[index] ?? null
-      const previous = index > 0 ? (song.value?.ranks[index - 1] ?? null) : null
+      const rank = current.ranks[index] ?? null
+      const points = current.points[index] ?? null
+      const previous = index > 0 ? (current.ranks[index - 1] ?? null) : null
       return {
         date,
         rank,
         points,
         delta: rank !== null && previous !== null ? previous - rank : null,
-        isNew: rank !== null && song.value?.weeks_on_chart === 1 && index === song.value.dates.length - 1,
-        isPeak: rank !== null && rank === song.value?.peak,
+        isNew: rank !== null && current.weeks_on_chart === 1 && index === current.dates.length - 1,
+        isPeak: rank !== null && rank === current.peak,
       }
     })
     .filter((row) => row.rank !== null)
 })
+
+function eventTone(event: MilestoneEvent) {
+  if (event.basis === 'official_stated') return 'badge-amber'
+  if (event.basis === 'official_chart') return 'badge-cold'
+  if (event.basis === 'computed_chart') return 'badge-mint'
+  return ''
+}
+
+function eventSourceLabel(event: MilestoneEvent) {
+  return event.source_type === 'weekly_summary' ? '周报' : '单曲稿'
+}
 
 const related = computed(() => {
   if (!song.value) return []
@@ -95,9 +109,10 @@ onMounted(() => {
 
             <div class="song-copy">
               <div class="song-badges">
-                <span v-if="song?.latest_rank" class="badge badge-hot">RANK #{{ song.latest_rank }}</span>
+                <span v-if="onLatestChart && song?.latest_rank" class="badge badge-hot">RANK #{{ song.latest_rank }}</span>
                 <span v-if="highestLabel" class="badge badge-amber">{{ highestLabel }} MILESTONE</span>
-                <span v-if="!hasHistory" class="badge">TRACE PENDING</span>
+                <span v-if="events.length" class="badge badge-mint">{{ events.length }} DATED EVENTS</span>
+                <span v-if="!hasHistory" class="badge">NO HOT 100 TRACE</span>
                 <span class="badge badge-cold">ALT / ID {{ id.replace('s_', '').slice(0, 6) }}</span>
               </div>
               <h1>{{ title }}</h1>
@@ -106,7 +121,7 @@ onMounted(() => {
               <div class="song-stat-grid">
                 <div>
                   <span>LATEST</span>
-                  <strong>{{ song?.latest_rank ? `#${song.latest_rank}` : '—' }}</strong>
+                  <strong>{{ onLatestChart && song?.latest_rank ? `#${song.latest_rank}` : '—' }}</strong>
                 </div>
                 <div>
                   <span>PEAK</span>
@@ -114,11 +129,11 @@ onMounted(() => {
                 </div>
                 <div>
                   <span>WEEKS</span>
-                  <strong>{{ song?.weeks_on_chart ?? '—' }}</strong>
+                  <strong>{{ hasHistory ? song?.weeks_in_window : '—' }}</strong>
                 </div>
                 <div>
-                  <span>MAX POINTS</span>
-                  <strong>{{ formatNumber(song?.points_max) }}</strong>
+                  <span>TOP 10 WKS</span>
+                  <strong>{{ hasHistory ? song?.top10_weeks : '—' }}</strong>
                 </div>
                 <div>
                   <span>STREAMING</span>
@@ -146,7 +161,7 @@ onMounted(() => {
                 :dates="song?.dates ?? []"
               />
               <div class="visual-stat">
-                <span>PEAK / 8W WINDOW</span>
+                <span>PEAK / {{ chart.coverage.weeks_in_window }}W WINDOW</span>
                 <strong>#{{ song?.peak }}</strong>
                 <small>名次越低越靠近核心</small>
               </div>
@@ -157,9 +172,12 @@ onMounted(() => {
                 <span class="orbit orbit-two"></span>
                 <span class="empty-core"></span>
                 <div>
-                  <span class="eyebrow">TRACE NOT IN SEED</span>
-                  <h3>轨迹尚未接入</h3>
-                  <p>该曲不在本次 8 周种子窗口内，但官方里程碑事实已经保留。</p>
+                  <span class="eyebrow">NO HOT 100 TRACE IN WINDOW</span>
+                  <h3>这段窗口里没有轨迹</h3>
+                  <p>
+                    该曲在 {{ chart.coverage.window_from }} → {{ chart.coverage.window_to }} 的
+                    {{ chart.coverage.weeks_in_window }} 周内没有进入 Hot 100；官方里程碑事实仍然保留。
+                  </p>
                 </div>
               </div>
             </template>
@@ -175,14 +193,14 @@ onMounted(() => {
             <span class="eyebrow is-hot">TRAJECTORY / SELF ONLY</span>
             <h2>只和自己的过去比较。</h2>
           </div>
-          <span class="badge badge-cold">8 WEEKS · NO IMPUTATION</span>
+          <span class="badge badge-cold">{{ chart.coverage.weeks_in_window }} WEEKS · NO IMPUTATION</span>
         </div>
 
         <div class="trajectory-panel panel">
           <div class="trajectory-top">
             <div>
               <span>名次轨迹</span>
-              <small>Y 轴 1—100，反向排列；缺口表示未进入前 100，不补线。</small>
+              <small>{{ chart.coverage.window_from }} → {{ chart.coverage.window_to }}；Y 轴 1—100，反向排列；缺口表示未进入前 100，不补线。</small>
             </div>
             <div class="trajectory-legend">
               <span><i class="line"></i> RANK</span>
@@ -230,13 +248,25 @@ onMounted(() => {
 
         <aside class="song-side">
           <div class="side-card">
-            <span class="eyebrow">FACTS</span>
+            <span class="eyebrow">FACTS / WINDOW + OFFICIAL</span>
             <dl>
-              <div><dt>首次在榜</dt><dd>{{ formatDate(song?.first_date) }}</dd></div>
-              <div><dt>最近在榜</dt><dd>{{ formatDate(song?.last_date) }}</dd></div>
-              <div><dt>在榜周数</dt><dd>{{ song?.weeks_on_chart ?? '—' }}</dd></div>
-              <div><dt>点数覆盖</dt><dd>{{ song?.points_available_weeks ?? 0 }} 周</dd></div>
               <div><dt>最高里程碑</dt><dd class="amber">{{ highestLabel ?? '未公开' }}</dd></div>
+              <template v-if="hasHistory">
+                <div><dt>窗口内首次在榜</dt><dd>{{ formatDate(song?.first_date) }}</dd></div>
+                <div><dt>窗口内最近在榜</dt><dd>{{ formatDate(song?.last_date) }}</dd></div>
+                <div><dt>峰值周</dt><dd>{{ formatDate(song?.peak_date) }}</dd></div>
+                <div><dt>窗口内在榜</dt><dd>{{ song?.weeks_in_window }} 周</dd></div>
+                <div><dt>官方 chart-in（最近在榜）</dt><dd>{{ song?.weeks_on_chart ?? '—' }}</dd></div>
+                <div><dt>最长连续在榜</dt><dd>{{ song?.longest_run }} 周</dd></div>
+                <div><dt>回榜次数</dt><dd>{{ song?.reentries }}</dd></div>
+                <div><dt>Top 3 / Top 10</dt><dd>{{ song?.top3_weeks }} / {{ song?.top10_weeks }} 周</dd></div>
+                <div><dt>最高周点数（公开区）</dt><dd>{{ formatNumber(song?.points_max) }}</dd></div>
+                <div><dt>点数覆盖</dt><dd>{{ song?.points_available_weeks ?? 0 }} 周</dd></div>
+              </template>
+              <template v-else>
+                <div><dt>Hot 100 轨迹</dt><dd>窗口内未上榜</dd></div>
+                <div><dt>已核实突破事件</dt><dd>{{ events.length }} 条</dd></div>
+              </template>
             </dl>
           </div>
           <div class="side-card side-note">
@@ -262,19 +292,41 @@ onMounted(() => {
 
         <div v-if="events.length" class="milestone-detail-grid">
           <div>
-            <MilestoneLadderList :events="events" />
+            <div class="event-list">
+              <a
+                v-for="event in events"
+                :key="`${event.date}-${event.threshold}`"
+                :href="event.source"
+                target="_blank"
+                rel="noreferrer"
+                class="event-row"
+              >
+                <span class="event-threshold">{{ event.label }}</span>
+                <span class="event-weeks">
+                  <strong>{{ event.weeks ?? '—' }}</strong>
+                  <small>{{ event.weeks === null ? 'NO WEEKS' : '週' }}</small>
+                </span>
+                <span class="event-copy">
+                  <strong>{{ formatDate(event.date) }}</strong>
+                  <small>
+                    {{ event.basis ? basisLabel[event.basis] : '周数未解析' }} ·
+                    {{ regimeMeta[event.regime].scope }}
+                  </small>
+                </span>
+                <span class="badge" :class="eventTone(event)">{{ eventSourceLabel(event) }}</span>
+              </a>
+            </div>
             <div class="milestone-context panel-flat">
-              <span class="eyebrow">WHY ONLY ONE STEP?</span>
-              <p v-if="events.length === 1">
-                官方文章只覆盖 {{ events[0]?.label }} 的突破周；专题页的
-                {{ highestLabel }} 是最高档状态。中间档位没有日期，不补造。
-              </p>
-              <p v-else>
-                每一条阶梯都对应一篇可核实的官方文章；没有文章的档位只保留状态，不生成日期。
+              <span class="eyebrow">HOW THESE WEEKS ARE COUNTED</span>
+              <p>
+                周数按证据优先级取值：单曲稿「チャートインN週目」→ 突破周 Streaming Songs 周榜的
+                「チャートイン」→ 该曲最近一次官方在榜周的 chart-in（chart-in 只在在榜周递增，缺周不计）。
+                显示 — 表示窗口内没有可核实的在榜锚点，不估算、不补造。
               </p>
             </div>
             <p class="milestone-caveat">
-              周数来自官方文章的「チャートインN週目」表述；不同 regime 的事件不在同一张速度图中比较。
+              同一首歌的多次突破可能落在不同 regime / basis；跨 regime 的周数只作记录，不做排名。
+              来源：Billboard JAPAN 周报《ストリーミングまとめ》与单曲里程碑文章。
             </p>
           </div>
           <aside class="milestone-summary panel">
@@ -282,12 +334,15 @@ onMounted(() => {
             <div class="highest-number">{{ highestLabel ?? '—' }}</div>
             <p>官方专题页记录的最高档位；它只证明「到过」，不自动生成突破日期。</p>
             <div class="milestone-basis-list">
-              <div v-for="event in events" :key="event.threshold">
+              <div v-for="event in weeksEvents" :key="`${event.date}-${event.threshold}`">
                 <span>{{ event.label }}</span>
                 <strong>{{ event.weeks }} 週</strong>
-                <small>{{ basisLabel[event.basis] }} · {{ regimeMeta[event.regime].scope }}</small>
+                <small>{{ event.basis ? basisLabel[event.basis] : '' }} · {{ regimeMeta[event.regime].scope }}</small>
               </div>
             </div>
+            <p v-if="!weeksEvents.length" class="milestone-no-weeks">
+              这些事件在窗口内都没有可核实的在榜锚点，因此没有周数。
+            </p>
             <a
               v-if="events[0]"
               :href="events[0].source"
@@ -308,7 +363,7 @@ onMounted(() => {
             <span class="eyebrow">STATUS ONLY / NO DATE</span>
             <h3>已突破 {{ highestLabel }}，但日期未公布。</h3>
             <p>
-              这首歌出现在官方 1,050 首索引中，但没有可核实的突破周文章。我们只画空心阶梯，
+              这首歌出现在官方 {{ formatNumber(milestones.summary.songs) }} 首索引中，但在周报与单曲稿里都没有可核实的突破周记录。我们只画空心阶梯，
               不根据发行日或推测补一个日期。
             </p>
           </div>
@@ -854,6 +909,90 @@ onMounted(() => {
   align-items: start;
 }
 
+.event-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line-soft);
+}
+
+.event-row {
+  display: grid;
+  grid-template-columns: 54px 74px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: 10px 6px;
+  border-bottom: 1px solid var(--line-soft);
+  color: var(--chrome-200);
+  transition:
+    background var(--motion-fast),
+    padding var(--motion-fast);
+}
+
+.event-row:hover {
+  background: rgba(232, 236, 244, 0.028);
+  padding-left: 12px;
+}
+
+.event-threshold {
+  color: var(--amber);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  letter-spacing: -0.02em;
+}
+
+.event-weeks {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+}
+
+.event-weeks strong {
+  color: var(--chrome-100);
+  font-family: var(--font-mono);
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.06em;
+  line-height: 1;
+}
+
+.event-weeks small {
+  color: var(--chrome-600);
+  font-family: var(--font-mono);
+  font-size: 7px;
+  letter-spacing: 0.08em;
+}
+
+.event-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.event-copy strong {
+  color: var(--chrome-200);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.event-copy small {
+  overflow: hidden;
+  color: var(--chrome-600);
+  font-size: 9px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.milestone-no-weeks {
+  margin-top: 14px;
+  color: var(--chrome-600);
+  font-size: 10px;
+  line-height: 1.7;
+}
+
 .milestone-caveat {
   margin-top: 14px;
   color: var(--chrome-600);
@@ -1169,6 +1308,15 @@ onMounted(() => {
 
   .week-head span:last-child,
   .week-row .week-points {
+    display: none;
+  }
+
+  .event-row {
+    grid-template-columns: 42px 58px minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .event-row .badge {
     display: none;
   }
 }

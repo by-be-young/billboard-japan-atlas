@@ -7,6 +7,8 @@ export type WeekBasis =
 
 export type WeekFamily = 'chart_in' | 'calendar_span' | 'since_release'
 
+export type RegimeId = 'S1' | 'S2' | 'S3'
+
 export interface ChartEntry {
   rank: number
   previous_rank: number | null
@@ -21,6 +23,15 @@ export interface ChartEntry {
   sparkline: Array<number | null>
   peak: number | null
   points_available_weeks: number
+  weeks_in_window: number
+}
+
+export interface WeeklyPulse {
+  date: string
+  new: number
+  exits: number
+  top10_retention: number
+  turnover: number
 }
 
 export interface ChartData {
@@ -35,7 +46,9 @@ export interface ChartData {
     entries: number
     points_published: number
     points_ratio: number
-    weeks_in_seed: number
+    weeks_in_window: number
+    window_from: string
+    window_to: string
     note: string
   }
   summary: {
@@ -45,25 +58,40 @@ export interface ChartData {
     top10_exits: number
     turnover: number
   }
+  weekly: WeeklyPulse[]
   entries: ChartEntry[]
 }
 
-export interface FeaturedMilestone {
+export interface MilestoneEvent {
   song_id: string
   title: string
   artist: string
   threshold: number
   label: string
-  weeks: number
+  weeks: number | null
   date: string
+  basis: WeekBasis | null
+  family: WeekFamily | null
+  regime: RegimeId
+  cohort: 'new_release' | 'catalog' | 'unknown'
+  source_type: 'individual_article' | 'weekly_summary'
+  source: string
+  official_text?: string | null
+  date_basis?: string
+  release_date?: string | null
+  anchor?: { date: string; weeks: number } | null
+  unresolved_reason?: string | null
+  confidence: 'high' | 'medium' | 'low'
+  status_highest: number | null
+}
+
+/** Featured events always carry an official-stated week count. */
+export type FeaturedMilestone = MilestoneEvent & {
+  weeks: number
   basis: WeekBasis
   family: WeekFamily
-  regime: 'S1' | 'S2' | 'S3'
-  cohort: 'new_release' | 'catalog' | 'unknown'
-  source: string
   official_text: string
-  confidence: 'high' | 'medium' | 'low'
-  status_highest: number
+  confidence: 'high'
 }
 
 export interface MilestoneStatus {
@@ -73,7 +101,18 @@ export interface MilestoneStatus {
   highest: number
   label: string
   featured: boolean
-  in_seed_chart: boolean
+  in_window_chart: boolean
+  event_count: number
+}
+
+export interface ThresholdSummary {
+  threshold: number
+  label: string
+  events: number
+  with_weeks: number
+  official: number
+  computed: number
+  unresolved: number
 }
 
 export interface MilestonesData {
@@ -86,41 +125,97 @@ export interface MilestonesData {
     artists: number
     max_threshold: number
     distribution: Array<{ threshold: number; label: string; count: number }>
+    events: number
+    events_with_weeks: number
+    events_unresolved: number
+    event_songs: number
+    dated_status_songs: number
+    basis: Array<{ basis: WeekBasis; label: string; count: number }>
+    thresholds: ThresholdSummary[]
+    articles: {
+      weekly_surveys: number
+      weekly_survey_weeks: number
+      weekly_from: string | null
+      weekly_to: string | null
+      featured: number
+    }
+    streaming_window: { from: string; to: string; weeks: number }
+    unresolved_reasons: Record<string, number>
   }
   regimes: Array<{
-    id: 'S1' | 'S2' | 'S3'
+    id: RegimeId
     from: string
     to: string | null
     scope: string
   }>
   featured: FeaturedMilestone[]
+  events: MilestoneEvent[]
   status: MilestoneStatus[]
 }
 
+/**
+ * Compact storage shape emitted by scripts/fetch_seed_data.py (schema 2).
+ * `trace` rows are [weekIndex, rank, points?] — points omitted when unpublished.
+ * Songs without Hot 100 history only carry the first five + status_highest + source.
+ */
+export interface RawSong {
+  id: string
+  title: string
+  artist: string
+  has_history: boolean
+  trace: number[][]
+  first_date?: string | null
+  last_date?: string | null
+  latest_rank?: number | null
+  peak?: number | null
+  peak_date?: string | null
+  weeks_in_window?: number
+  weeks_on_chart?: number | null
+  top10_weeks?: number
+  top3_weeks?: number
+  longest_run?: number
+  reentries?: number
+  points_max?: number | null
+  points_available_weeks?: number
+  is_new?: boolean
+  status_highest: number | null
+  source: string
+}
+
+/** Expanded, dense view used by components (dates/ranks/points share indices). */
 export interface Song {
   id: string
   title: string
   artist: string
+  has_history: boolean
+  trace: number[][]
   dates: string[]
   ranks: Array<number | null>
   points: Array<number | null>
-  latest_rank: number | null
-  peak: number | null
   first_date: string | null
   last_date: string | null
+  latest_rank: number | null
+  peak: number | null
+  peak_date: string | null
+  weeks_in_window: number
   weeks_on_chart: number | null
+  top10_weeks: number
+  top3_weeks: number
+  longest_run: number
+  reentries: number
   points_max: number | null
   points_available_weeks: number
-  has_history: boolean
+  is_new: boolean
   status_highest: number | null
   status_label: string | null
-  milestones: FeaturedMilestone[]
+  events: MilestoneEvent[]
   source: string
-  badges: string[]
 }
 
 export interface SongsData {
   schema: number
   generated_at: string
-  songs: Record<string, Song>
+  window: { from: string; to: string; weeks: number }
+  dates: string[]
+  songs: Record<string, RawSong>
 }

@@ -56,6 +56,17 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
+/** ISO-8601 week number (Monday-based, week 1 contains the first Thursday). */
+export function isoWeekNumber(value: string): number {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value)
+  if (!match) return 0
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])))
+  const day = date.getUTCDay() || 7
+  date.setUTCDate(date.getUTCDate() + 4 - day)
+  const yearStart = Date.UTC(date.getUTCFullYear(), 0, 1)
+  return Math.ceil(((date.getTime() - yearStart) / 86400000 + 1) / 7)
+}
+
 export function unique<T>(values: T[]): T[] {
   return Array.from(new Set(values))
 }

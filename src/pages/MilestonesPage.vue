@@ -6,10 +6,12 @@ import MilestoneLadderScene from '@/components/MilestoneLadderScene.vue'
 import MilestoneLadderList from '@/components/MilestoneLadderList.vue'
 import { milestones, regimeMeta } from '@/lib/data'
 import { formatDate, formatNumber } from '@/lib/format'
-import type { FeaturedMilestone } from '@/lib/types'
+import type { FeaturedMilestone, MilestoneEvent } from '@/lib/types'
 
 type ThresholdFilter = 'all' | '1' | '2' | '3plus'
 type RegimeId = 'S1' | 'S2' | 'S3'
+type BasisFilter = 'all' | 'official' | 'computed' | 'unresolved'
+type RegimeFilter = 'all' | RegimeId
 
 const router = useRouter()
 const thresholdFilter = ref<ThresholdFilter>('all')
@@ -22,11 +24,25 @@ const statusThreshold = ref('all')
 const statusPage = ref(1)
 const pageSize = 18
 
+const eventsQuery = ref('')
+const eventsBasis = ref<BasisFilter>('official')
+const eventsThreshold = ref('all')
+const eventsRegime = ref<RegimeFilter>('all')
+const eventsPage = ref(1)
+const eventsPageSize = 16
+
 const thresholdFilters: Array<{ value: ThresholdFilter; label: string }> = [
   { value: 'all', label: 'すべて' },
   { value: '1', label: '1億' },
   { value: '2', label: '2億' },
   { value: '3plus', label: '3億+' },
+]
+
+const basisFilters: Array<{ value: BasisFilter; label: string }> = [
+  { value: 'all', label: '全部事件' },
+  { value: 'official', label: '官方证据' },
+  { value: 'computed', label: '在榜周推算' },
+  { value: 'unresolved', label: '无周数' },
 ]
 
 const visibleEvents = computed(() =>
@@ -55,6 +71,55 @@ const groups = computed(() => {
 const maxCount = computed(() =>
   Math.max(...milestones.summary.distribution.map((item) => item.count), 1),
 )
+
+function distCount(threshold: number) {
+  return milestones.summary.distribution.find((item) => item.threshold === threshold)?.count ?? 0
+}
+
+const filteredEvents = computed(() => {
+  const q = eventsQuery.value.normalize('NFKC').toLowerCase().trim()
+  return milestones.events.filter((event) => {
+    if (eventsBasis.value === 'official') {
+      if (event.basis !== 'official_stated' && event.basis !== 'official_chart') return false
+    } else if (eventsBasis.value === 'computed') {
+      if (event.basis !== 'computed_chart') return false
+    } else if (eventsBasis.value === 'unresolved') {
+      if (event.weeks !== null) return false
+    }
+    if (eventsThreshold.value !== 'all' && event.threshold !== Number(eventsThreshold.value)) {
+      return false
+    }
+    if (eventsRegime.value !== 'all' && event.regime !== eventsRegime.value) return false
+    if (!q) return true
+    return `${event.title} ${event.artist}`.normalize('NFKC').toLowerCase().includes(q)
+  })
+})
+
+const eventsPageCount = computed(() =>
+  Math.max(1, Math.ceil(filteredEvents.value.length / eventsPageSize)),
+)
+const pagedEvents = computed(() => {
+  const start = (eventsPage.value - 1) * eventsPageSize
+  return filteredEvents.value.slice(start, start + eventsPageSize)
+})
+
+watch([eventsQuery, eventsBasis, eventsThreshold, eventsRegime], () => {
+  eventsPage.value = 1
+})
+
+function eventBasisTone(event: MilestoneEvent) {
+  if (event.basis === 'official_stated') return 'badge-amber'
+  if (event.basis === 'official_chart') return 'badge-cold'
+  if (event.basis === 'computed_chart') return 'badge-mint'
+  return ''
+}
+
+function eventBasisText(event: MilestoneEvent) {
+  if (event.basis === 'official_stated') return '官方明示'
+  if (event.basis === 'official_chart') return '在榜数'
+  if (event.basis === 'computed_chart') return '推算'
+  return '无周数'
+}
 
 const filteredStatus = computed(() => {
   const q = statusQuery.value.normalize('NFKC').toLowerCase().trim()
@@ -104,12 +169,13 @@ function barWidth(count: number) {
           <div>
             <span class="eyebrow is-hot">STREAMING MILESTONES / 1億→13億</span>
             <h1 class="display-lg">
-              1,050 首歌，<br />
+              {{ formatNumber(milestones.summary.songs) }} 首歌，<br />
               越过<span class="hot-text">1 億</span>。
             </h1>
             <p class="section-lede">
               官方专题页只告诉我们「到过几亿」，不告诉我们「什么时候到」。这里把两种事实分开：
-              已核实的突破事件，和只证明最高档位的状态。
+              已核实的突破事件（{{ formatNumber(milestones.summary.events) }} 条带日期，其中
+              {{ formatNumber(milestones.summary.events_with_weeks) }} 条算出周数），和只证明最高档位的状态。
             </p>
           </div>
           <div class="milestone-hero-stats">
@@ -124,6 +190,14 @@ function barWidth(count: number) {
             <div>
               <span>HIGHEST</span>
               <strong>{{ milestones.summary.max_threshold }}<small>億</small></strong>
+            </div>
+            <div>
+              <span>DATED EVENTS</span>
+              <strong>{{ formatNumber(milestones.summary.events) }}</strong>
+            </div>
+            <div>
+              <span>WITH WEEKS</span>
+              <strong>{{ formatNumber(milestones.summary.events_with_weeks) }}</strong>
             </div>
             <div>
               <span>AS OF</span>
@@ -236,6 +310,116 @@ function barWidth(count: number) {
       </div>
     </section>
 
+    <section class="section-tight events-section">
+      <div class="container">
+        <SectionHeading
+          index="02"
+          eyebrow="WEEKS TO MILESTONE / EVENT INDEX"
+          tone="hot"
+        >
+          <template #title>
+            周数事件库：<br />
+            <span class="hot-text">破几億</span>，卡在第几周。
+          </template>
+          <template #description>
+            每一条都来自 Billboard JAPAN 周报《ストリーミングまとめ》里宣布的突破事件。周数优先取官方明示，其次取突破周
+            Streaming Songs 周榜的「チャートイン」，再次沿用最近一次官方在榜周的 chart-in（chart-in 只在在榜周递增）。
+            显示 — 表示窗口内没有可核实的在榜锚点，不估算。
+          </template>
+        </SectionHeading>
+
+        <div class="threshold-strip panel-flat" aria-label="各阈值档位的周数覆盖率">
+          <div v-for="row in milestones.summary.thresholds" :key="row.threshold" class="threshold-cell">
+            <span class="threshold-label">{{ row.label }}</span>
+            <strong>{{ row.with_weeks }}<small>/{{ row.events }}</small></strong>
+            <span class="threshold-bar">
+              <i :style="{ width: `${(row.with_weeks / Math.max(row.events, 1)) * 100}%` }"></i>
+            </span>
+            <small class="threshold-meta">官方 {{ row.official }} · 推算 {{ row.computed }} · 未解 {{ row.unresolved }}</small>
+          </div>
+        </div>
+
+        <div class="events-toolbar">
+          <label class="status-search">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.5" />
+              <path d="m16 16 4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+            </svg>
+            <input v-model="eventsQuery" type="search" placeholder="筛选曲名 / 艺人" />
+          </label>
+          <div class="scene-filters">
+            <button
+              v-for="item in basisFilters"
+              :key="item.value"
+              type="button"
+              class="filter-chip"
+              :class="{ active: eventsBasis === item.value }"
+              @click="eventsBasis = item.value"
+            >
+              {{ item.label }}
+            </button>
+          </div>
+          <select v-model="eventsThreshold" class="status-select" aria-label="按阈值筛选">
+            <option value="all">全部阈值</option>
+            <option v-for="row in milestones.summary.thresholds" :key="row.threshold" :value="String(row.threshold)">
+              {{ row.label }} · {{ row.events }}
+            </option>
+          </select>
+          <select v-model="eventsRegime" class="status-select" aria-label="按 regime 筛选">
+            <option value="all">全部 regime</option>
+            <option value="S1">S1 · Top 100</option>
+            <option value="S2">S2 · Top 300</option>
+            <option value="S3">S3 · Top 300+</option>
+          </select>
+        </div>
+
+        <div class="status-meta">
+          <span>{{ formatNumber(filteredEvents.length) }} EVENTS</span>
+          <span>PAGE {{ eventsPage }} / {{ eventsPageCount }}</span>
+        </div>
+
+        <div class="events-table panel-flat">
+          <div class="ev-row ev-head">
+            <span>DATE</span>
+            <span>SONG / ARTIST</span>
+            <span>LEVEL</span>
+            <span>WEEKS</span>
+            <span>BASIS</span>
+            <span>REGIME</span>
+            <span>SOURCE</span>
+          </div>
+          <div
+            v-for="event in pagedEvents"
+            :key="`${event.song_id}-${event.threshold}-${event.date}`"
+            class="ev-row"
+          >
+            <span class="ev-date">{{ formatDate(event.date) }}</span>
+            <RouterLink :to="`/songs/${event.song_id}`" class="ev-song">
+              <strong>{{ event.title }}</strong>
+              <small>{{ event.artist }}</small>
+            </RouterLink>
+            <span class="ev-level">{{ event.label }}</span>
+            <span class="ev-weeks" :class="{ muted: event.weeks === null }">{{ event.weeks ?? '—' }}</span>
+            <span class="ev-basis">
+              <span class="badge" :class="eventBasisTone(event)">{{ eventBasisText(event) }}</span>
+            </span>
+            <span class="ev-regime">{{ event.regime }}</span>
+            <a :href="event.source" target="_blank" rel="noreferrer" class="ev-source">原文 ↗</a>
+          </div>
+        </div>
+
+        <div v-if="!filteredEvents.length" class="status-empty">
+          没有匹配的事件。试试清空搜索，或切换证据类型 / 阈值 / regime。
+        </div>
+
+        <div class="status-pager">
+          <button type="button" :disabled="eventsPage <= 1" @click="eventsPage -= 1">← PREV</button>
+          <span>{{ eventsPage }} / {{ eventsPageCount }}</span>
+          <button type="button" :disabled="eventsPage >= eventsPageCount" @click="eventsPage += 1">NEXT →</button>
+        </div>
+      </div>
+    </section>
+
     <section class="section distribution-section">
       <div class="container distribution-grid">
         <div>
@@ -245,8 +429,9 @@ function barWidth(count: number) {
             停在<span class="amber-text">第一档</span>。
           </h2>
           <p class="section-lede">
-            676 首歌最高只到 1 億，181 首到 2 億；越往上，样本越薄。条形长度使用平方根比例，
-            数字是实际曲数——否则 1 億的 676 会把 13 億的 1 压成一条看不见的线。
+            {{ formatNumber(distCount(1)) }} 首歌最高只到 1 億，{{ formatNumber(distCount(2)) }} 首到 2 億；越往上，样本越薄。
+            条形长度使用平方根比例，数字是实际曲数——否则 1 億的 {{ formatNumber(distCount(1)) }} 会把
+            {{ milestones.summary.max_threshold }} 億的 {{ distCount(milestones.summary.max_threshold) }} 压成一条看不见的线。
           </p>
           <div class="distribution-source">
             <span>SOURCE</span>
@@ -272,10 +457,10 @@ function barWidth(count: number) {
       <div class="container">
         <div class="status-heading">
           <div>
-            <span class="eyebrow">STATUS INDEX / 1,050 SONGS</span>
+            <span class="eyebrow">STATUS INDEX / {{ formatNumber(milestones.summary.songs) }} SONGS</span>
             <h2 class="section-title">全量索引</h2>
             <p class="section-lede">
-              专题页的每一首歌都在这里。点击进入单曲页；没有轨迹数据的曲目会显示「轨迹待接入」，而不是伪造一条线。
+              专题页的每一首歌都在这里。点击进入单曲页；窗口内没有 Hot 100 轨迹的曲目会显示「没有轨迹」，而不是伪造一条线。
             </p>
           </div>
           <div class="status-controls">
@@ -284,7 +469,11 @@ function barWidth(count: number) {
                 <circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.5" />
                 <path d="m16 16 4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
               </svg>
-              <input v-model="statusQuery" type="search" placeholder="搜索 1,050 首曲目 / 艺人" />
+              <input
+                v-model="statusQuery"
+                type="search"
+                :placeholder="`搜索 ${formatNumber(milestones.summary.songs)} 首曲目 / 艺人`"
+              />
             </label>
             <select v-model="statusThreshold" class="status-select" aria-label="按最高里程碑筛选">
               <option value="all">全部档位</option>
@@ -317,13 +506,14 @@ function barWidth(count: number) {
           >
             <span class="status-song">
               <strong>{{ item.title }}</strong>
-              <small v-if="item.featured">官方周数样本</small>
+              <small v-if="item.featured">官方明示样本</small>
+              <small v-else-if="item.event_count">有突破事件 · {{ item.event_count }} 条</small>
               <small v-else>状态索引</small>
             </span>
             <span class="status-artist">{{ item.artist }}</span>
             <span class="status-threshold">{{ item.label }}</span>
             <span class="status-data">
-              <span v-if="item.in_seed_chart" class="badge badge-cold">本周在榜</span>
+              <span v-if="item.in_window_chart" class="badge badge-cold">窗口内上榜</span>
               <span v-else class="status-dim">—</span>
             </span>
             <svg class="status-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -373,7 +563,7 @@ function barWidth(count: number) {
 
 .milestone-hero-stats {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0;
   border-top: 1px solid var(--line);
   border-left: 1px solid var(--line);
@@ -954,6 +1144,198 @@ button.status-row:hover {
   font-size: 9px;
 }
 
+/* ---- v0.4: weeks-to-milestone event index ---- */
+.threshold-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  overflow: hidden;
+  margin-bottom: 22px;
+}
+
+.threshold-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 14px 14px 12px;
+  border-right: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.threshold-label {
+  color: var(--amber);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+}
+
+.threshold-cell strong {
+  color: var(--chrome-100);
+  font-family: var(--font-mono);
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: -0.05em;
+  line-height: 1;
+}
+
+.threshold-cell strong small {
+  color: var(--chrome-600);
+  font-size: 10px;
+  letter-spacing: 0;
+}
+
+.threshold-bar {
+  display: block;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(232, 236, 244, 0.08);
+  overflow: hidden;
+}
+
+.threshold-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--cyan), var(--magenta));
+}
+
+.threshold-meta {
+  color: var(--chrome-600);
+  font-family: var(--font-mono);
+  font-size: 7px;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+}
+
+.events-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.events-toolbar .status-search {
+  flex: 1 1 200px;
+  min-width: 180px;
+}
+
+.events-toolbar .scene-filters {
+  flex-wrap: wrap;
+  border-radius: 999px;
+}
+
+.events-table {
+  overflow: hidden;
+}
+
+.ev-row {
+  display: grid;
+  grid-template-columns: 96px minmax(160px, 1.5fr) 48px 62px 92px 44px 52px;
+  align-items: center;
+  gap: 14px;
+  min-height: 54px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line-soft);
+  color: var(--chrome-200);
+  transition: background var(--motion-fast);
+}
+
+.ev-row:hover {
+  background: rgba(232, 236, 244, 0.028);
+}
+
+.ev-head {
+  min-height: 34px;
+  color: var(--chrome-600);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.1em;
+}
+
+.ev-head:hover {
+  background: transparent;
+}
+
+.ev-date {
+  color: var(--chrome-500);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.ev-song {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  color: inherit;
+}
+
+.ev-song:hover strong {
+  color: var(--cyan);
+}
+
+.ev-song strong {
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color var(--motion-fast);
+}
+
+.ev-song small {
+  overflow: hidden;
+  color: var(--chrome-500);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ev-level {
+  color: var(--amber);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.ev-weeks {
+  color: var(--chrome-100);
+  font-family: var(--font-mono);
+  font-size: 17px;
+  letter-spacing: -0.04em;
+}
+
+.ev-weeks.muted {
+  color: var(--chrome-600);
+}
+
+.ev-basis {
+  display: flex;
+}
+
+.ev-basis .badge {
+  white-space: nowrap;
+}
+
+.ev-regime {
+  color: var(--chrome-500);
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+
+.ev-source {
+  color: var(--chrome-500);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  transition: color var(--motion-fast);
+}
+
+.ev-source:hover {
+  color: var(--cyan);
+}
+
 @media (max-width: 1000px) {
   .milestone-hero-grid,
   .distribution-grid {
@@ -1013,6 +1395,19 @@ button.status-row:hover {
 
   .status-artist,
   .status-data {
+    display: none;
+  }
+
+  .ev-row {
+    grid-template-columns: minmax(0, 1.5fr) 42px 50px 80px;
+    gap: 10px;
+    padding-inline: 12px;
+  }
+
+  .ev-head,
+  .ev-date,
+  .ev-regime,
+  .ev-source {
     display: none;
   }
 }

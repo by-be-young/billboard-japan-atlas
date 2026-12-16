@@ -7,10 +7,11 @@ import RankSparkline from '@/components/RankSparkline.vue'
 import DeltaBadge from '@/components/DeltaBadge.vue'
 import MilestoneLadderList from '@/components/MilestoneLadderList.vue'
 import VinylScene from '@/components/VinylScene.vue'
-import { chart, milestones } from '@/lib/data'
-import { formatDate, formatNumber } from '@/lib/format'
+import { chart, chartedSongCount, milestones } from '@/lib/data'
+import { formatDate, formatNumber, isoWeekNumber } from '@/lib/format'
 
 const top10 = computed(() => chart.entries.slice(0, 10))
+const champion = computed(() => chart.entries[0])
 const featuredS2 = computed(() =>
   milestones.featured
     .filter((event) => event.regime === 'S2')
@@ -18,11 +19,35 @@ const featuredS2 = computed(() =>
     .slice(0, 4),
 )
 
+const weeksCoverage = computed(() =>
+  Math.round((milestones.summary.events_with_weeks / Math.max(milestones.summary.events, 1)) * 100),
+)
+
+const weekNumber = computed(() => isoWeekNumber(chart.date))
+
+const championLine = computed(() => {
+  const entry = champion.value
+  if (!entry) return ''
+  const move =
+    entry.is_new || entry.previous_rank === null
+      ? '新进空降第 1 名'
+      : entry.previous_rank === 1
+        ? '守住第 1 名'
+        : `从第 ${entry.previous_rank} 名升至第 1 名`
+  return `${entry.artist}「${entry.title}」${move}。右侧是近 ${chart.coverage.weeks_in_window} 周名次轨迹，不是预测。`
+})
+
 const tickerItems = computed(() => {
   const items = chart.entries.slice(0, 5).map((entry) => {
     return `NO.${entry.rank} ${entry.title} / ${entry.artist}${entry.points ? ` / ${formatNumber(entry.points)} PTS` : ''}`
   })
-  return [...items, '1,050 STREAMING MILESTONES', '337 ARTISTS', 'NO TOTAL-POINTS AGGREGATION']
+  return [
+    ...items,
+    `${formatNumber(milestones.summary.songs)} STREAMING MILESTONES`,
+    `${milestones.summary.artists} ARTISTS`,
+    `${formatNumber(milestones.summary.events_with_weeks)} DATED WEEK COUNTS`,
+    'NO TOTAL-POINTS AGGREGATION',
+  ]
 })
 
 onMounted(() => {
@@ -69,8 +94,8 @@ onMounted(() => {
 
           <div class="hero-meta">
             <span><i></i> CHART {{ formatDate(chart.date) }}</span>
-            <span>WEEK 50</span>
-            <span>SEED / {{ chart.coverage.weeks_in_seed }} WEEKS</span>
+            <span>WEEK {{ weekNumber }}</span>
+            <span>WINDOW {{ chart.coverage.weeks_in_window }} WEEKS</span>
           </div>
         </div>
 
@@ -78,7 +103,7 @@ onMounted(() => {
           <VinylScene />
           <div class="orbit-tag orbit-tag-top">
             <span>STREAMING</span>
-            <strong>1,050</strong>
+            <strong>{{ formatNumber(milestones.summary.songs) }}</strong>
             <small>songs / 1億+</small>
           </div>
           <div class="orbit-tag orbit-tag-bottom">
@@ -134,7 +159,7 @@ onMounted(() => {
       <div class="container">
         <SectionHeading
           index="01"
-          eyebrow="WEEKLY PULSE / 2026.12.09"
+          :eyebrow="`WEEKLY PULSE / ${chart.date.replaceAll('-', '.')}`"
           tone="hot"
           link="/charts"
           link-label="打开完整周榜"
@@ -144,7 +169,8 @@ onMounted(() => {
             只有 50 组点数。
           </template>
           <template #description>
-            新进 17 首，换手 17%，Top 10 留住 6 席。我们保留 51–100 名的名次，但不把未公开的点数补成 0。
+            新进 {{ chart.summary.new }} 首，换手 {{ Math.round(chart.summary.turnover * 100) }}%，Top 10 留住
+            {{ chart.summary.top10_retention }} 席。我们保留 51–100 名的名次，但不把未公开的点数补成 0。
           </template>
         </SectionHeading>
 
@@ -173,12 +199,12 @@ onMounted(() => {
             note="官方只公开前 50 名综合点数；其余显示 —"
           />
           <StatCard
-            label="STREAMING MILESTONES"
-            :value="formatNumber(milestones.summary.songs)"
-            suffix="曲"
+            label="WEEKS TO MILESTONE"
+            :value="formatNumber(milestones.summary.events_with_weeks)"
+            suffix="条"
             accent="violet"
-            :meter="76"
-            note="官方专题页 · 337 位艺人 · 最高 13 億"
+            :meter="weeksCoverage"
+            :note="`${formatNumber(milestones.summary.events)} 条带日期突破事件中，可计算周数的比例 · 其余显示 —`"
           />
         </div>
       </div>
@@ -196,7 +222,7 @@ onMounted(() => {
             冠军是一道<span class="cold-text">回旋</span>。
           </template>
           <template #description>
-            乃木坂46「君ロス」从第 46 名跳上第 1 名。右侧是近 8 周名次轨迹，不是预测。
+            {{ championLine }}
           </template>
         </SectionHeading>
 
@@ -205,7 +231,7 @@ onMounted(() => {
             <span>RANK</span>
             <span></span>
             <span>SONG / ARTIST</span>
-            <span>8W TRACE</span>
+            <span>{{ chart.coverage.weeks_in_window }}W TRACE</span>
             <span class="align-right">POINTS</span>
             <span class="align-right">MOVE</span>
             <span></span>
@@ -260,7 +286,7 @@ onMounted(() => {
             </p>
             <div class="milestone-total">
               <strong>{{ formatNumber(milestones.summary.songs) }}</strong>
-              <span>首歌曲已进入官方 1 億+ 索引<br />其中 337 位艺人</span>
+              <span>首歌曲已进入官方 1 億+ 索引<br />其中 {{ milestones.summary.artists }} 位艺人 · {{ formatNumber(milestones.summary.events) }} 条带日期突破事件</span>
             </div>
             <RouterLink to="/milestones" class="btn btn-ghost">
               查看完整里程碑
@@ -331,8 +357,12 @@ onMounted(() => {
           </h2>
         </div>
         <p>
-          首版接入 8 周 Hot 100、227 首单曲档案与 1,050 首官方里程碑索引。
-          全量管线会继续补齐 2008 年以来的周榜、新闻里程碑与年度榜，但不会改变这里的口径。
+          当前接入 {{ chart.coverage.weeks_in_window }} 周 Hot 100（{{ chart.coverage.window_from }} →
+          {{ chart.coverage.window_to }}）、{{ formatNumber(chartedSongCount) }} 首有轨迹单曲、{{
+            formatNumber(milestones.summary.songs)
+          }}
+          首官方里程碑索引，以及 {{ formatNumber(milestones.summary.events) }} 条带日期的突破事件。2008 年以来的更早周榜仍在补齐，
+          但不会改变这里的口径。
         </p>
         <RouterLink to="/charts" class="btn btn-primary">
           从本周开始

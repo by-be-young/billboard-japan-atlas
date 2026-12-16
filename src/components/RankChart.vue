@@ -54,6 +54,22 @@ function areaPath(segment: Array<{ x: number; y: number }>) {
 const gridRanks = [1, 10, 25, 50, 75, 100]
 const activePoint = computed(() => (active.value === null ? null : points.value[active.value]))
 
+const xTicks = computed(() => {
+  const total = props.dates.length
+  if (total <= 12) return props.dates.map((date, index) => ({ date, index }))
+  const maxTicks = 7
+  const step = (total - 1) / (maxTicks - 1)
+  const seen = new Set<number>()
+  const ticks: Array<{ date: string; index: number }> = []
+  for (let i = 0; i < maxTicks; i += 1) {
+    const index = Math.round(i * step)
+    if (seen.has(index)) continue
+    seen.add(index)
+    ticks.push({ date: props.dates[index], index })
+  }
+  return ticks
+})
+
 function onMove(event: MouseEvent) {
   const target = event.currentTarget as SVGRectElement
   const rect = target.getBoundingClientRect()
@@ -129,14 +145,14 @@ function onMove(event: MouseEvent) {
 
       <g class="x-labels">
         <text
-          v-for="(date, index) in dates"
-          :key="date"
-          :x="pad.left + (dates.length <= 1 ? innerWidth / 2 : (index / (dates.length - 1)) * innerWidth)"
+          v-for="tick in xTicks"
+          :key="tick.date"
+          :x="pad.left + (dates.length <= 1 ? innerWidth / 2 : (tick.index / (dates.length - 1)) * innerWidth)"
           :y="height - 12"
-          :text-anchor="index === 0 ? 'start' : index === dates.length - 1 ? 'end' : 'middle'"
+          :text-anchor="tick.index === 0 ? 'start' : tick.index === dates.length - 1 ? 'end' : 'middle'"
           class="axis-label"
         >
-          {{ formatDate(date, 'short') }}
+          {{ formatDate(tick.date, 'short') }}
         </text>
       </g>
 

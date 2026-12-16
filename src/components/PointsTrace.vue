@@ -13,6 +13,14 @@ const pad = { top: 26, right: 24, bottom: 34, left: 42 }
 const innerWidth = width - pad.left - pad.right
 const innerHeight = height - pad.top - pad.bottom
 const maxPoints = computed(() => Math.max(...props.points.filter((value): value is number => value !== null), 1))
+const dense = computed(() => props.dates.length > 24)
+const labelStep = computed(() => Math.max(1, Math.ceil(props.dates.length / 8)))
+
+function showDate(index: number) {
+  if (!dense.value) return true
+  if (index === 0 || index === props.dates.length - 1) return true
+  return index % labelStep.value === 0
+}
 
 const bars = computed(() =>
   props.points.map((value, index) => {
@@ -73,6 +81,7 @@ const bars = computed(() =>
             stroke="var(--chrome-600)"
           />
           <text
+            v-if="!dense"
             :x="bar.x + bar.width / 2"
             :y="height - pad.bottom - 10"
             text-anchor="middle"
@@ -82,7 +91,7 @@ const bars = computed(() =>
           </text>
         </g>
         <text
-          v-if="bar.value !== null"
+          v-if="bar.value !== null && !dense"
           :x="bar.x + bar.width / 2"
           :y="bar.y - 7"
           text-anchor="middle"
@@ -91,6 +100,7 @@ const bars = computed(() =>
           {{ formatNumber(bar.value) }}
         </text>
         <text
+          v-if="showDate(index)"
           :x="bar.x + bar.width / 2"
           :y="height - 12"
           text-anchor="middle"

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
-import { chart, milestones, regimeMeta } from '@/lib/data'
+import { chart, chartedSongCount, milestones, regimeMeta } from '@/lib/data'
 import { formatDate, formatNumber } from '@/lib/format'
 
 const basisItems = [
@@ -8,38 +8,42 @@ const basisItems = [
     id: 'official_stated',
     label: '官方明示',
     jp: 'official_stated',
-    text: '文章原文直接写「チャートインN週目」。置信度最高，优先使用。',
+    text: '单曲稿原文直接写「チャートインN週目」。置信度最高，13 条 featured 均以此为准。',
     tone: 'hot',
   },
   {
     id: 'official_chart',
     label: '突破周在榜数',
     jp: 'official_chart',
-    text: '突破当周官方榜单显示的在榜周数，但没有文章明确描述。',
+    text: '突破当周的 Streaming Songs 周榜显示「チャートイン：N」。同一周报里的 1 億→N億 事件几乎都落在这里。',
     tone: 'cold',
   },
   {
     id: 'computed_chart',
-    label: '在榜周去重',
+    label: '在榜周推算',
     jp: 'computed_chart',
-    text: '从首次进榜周到突破周，按实际出现的周去重计算；缺周不补。',
+    text: '突破周不在榜时，取该曲最近一次官方在榜周的 chart-in。chart-in 只在在榜周递增、缺周不涨；本期用官方在榜事件反推 207/207 一致。',
     tone: 'amber',
   },
   {
     id: 'computed_span',
     label: '日历跨度',
     jp: 'computed_span',
-    text: '首周与突破周的日历差，除以 7 后加 1；允许中间有缺周。',
+    text: '首周与突破周的日历差，除以 7 后加 1；允许中间有缺周。本期未启用为默认口径。',
     tone: 'violet',
   },
   {
     id: 'computed_release',
     label: '发行起算',
     jp: 'computed_release',
-    text: '从发行日到突破周计算；只能和同口径比较，不能混入 chart-in。',
+    text: '从发行日到突破周计算；只能和同口径比较，不能混入 chart-in。本期未启用为默认口径。',
     tone: 'mint',
   },
 ]
+
+function basisCount(id: string) {
+  return milestones.summary.basis.find((item) => item.basis === id)?.count ?? 0
+}
 
 const regimes = [
   { ...regimeMeta.S1, id: 'S1', from: '2017.01', to: '2021.06' },
@@ -75,7 +79,7 @@ onMounted(() => {
             <a href="#weeks">03 / 五种周数</a>
             <a href="#regime">04 / 统计制度断点</a>
             <a href="#status">05 / 状态与事件</a>
-            <a href="#seed">06 / 种子边界</a>
+            <a href="#seed">06 / 数据边界</a>
           </div>
         </div>
       </div>
@@ -107,8 +111,8 @@ onMounted(() => {
           <div class="fact-strip">
             <div><span>HOT 100 ROWS</span><strong>{{ chart.coverage.entries }}</strong></div>
             <div><span>POINTS PUBLISHED</span><strong>{{ chart.coverage.points_published }}</strong></div>
-            <div><span>SEED WEEKS</span><strong>{{ chart.coverage.weeks_in_seed }}</strong></div>
-            <div><span>MILESTONE SONGS</span><strong>{{ formatNumber(milestones.summary.songs) }}</strong></div>
+            <div><span>WINDOW WEEKS</span><strong>{{ chart.coverage.weeks_in_window }}</strong></div>
+            <div><span>DATED EVENTS</span><strong>{{ formatNumber(milestones.summary.events) }}</strong></div>
           </div>
         </div>
       </div>
@@ -218,17 +222,24 @@ onMounted(() => {
             <div>
               <span class="badge badge-amber">STATUS</span>
               <h3>已突破，但日期未知</h3>
-              <p>来自 1,050 首专题索引。UI 画空心阶梯，写「日期未公布」，不生成假日期。</p>
+              <p>来自 {{ formatNumber(milestones.summary.songs) }} 首专题索引。UI 画空心阶梯，写「日期未公布」，不生成假日期。</p>
             </div>
             <div>
               <span class="badge badge-mint">EVENT</span>
-              <h3>有日期，有官方周数</h3>
-              <p>来自单曲里程碑文章。记录阈值、突破周、周数、regime、来源与原文短引。</p>
+              <h3>有日期，可算周数</h3>
+              <p>
+                来自 {{ milestones.summary.articles.featured }} 篇单曲稿与 {{ milestones.summary.articles.weekly_surveys }}
+                篇《ストリーミングまとめ》周报：{{ formatNumber(milestones.summary.events) }} 条带日期事件，其中
+                {{ formatNumber(milestones.summary.events_with_weeks) }} 条算出了周数。
+              </p>
             </div>
           </div>
           <div class="evidence-line">
             <span>EVIDENCE PRIORITY</span>
-            <p>官方明示周数 → 官方在榜数 → 在榜周计算 → 日历跨度。发行起算单独成家，不混用。</p>
+            <p>
+              官方明示周数（{{ basisCount('official_stated') }}）→ 突破周官方在榜数（{{ basisCount('official_chart') }}）→
+              在榜周推算（{{ basisCount('computed_chart') }}）。三者同属 chart-in 家族，但优先用更强证据；日历跨度与发行起算单独成家，不混用。
+            </p>
           </div>
         </div>
       </div>
@@ -238,17 +249,52 @@ onMounted(() => {
       <div class="container method-section-grid">
         <div class="method-section-label">
           <span>06</span>
-          <h2>种子边界</h2>
+          <h2>数据边界</h2>
         </div>
         <div class="method-content">
           <p class="lead">
-            当前是可运行的第一版，不是全量历史。页面把边界写清楚，避免把样本当成全集。
+            这是可审计的公开数据快照，不是全量历史。页面把边界写清楚，避免把样本当成全集。
           </p>
           <div class="boundary-grid">
-            <div><span>周榜窗口</span><strong>{{ chart.coverage.weeks_in_seed }} 周</strong><p>2026-10-21 至 2026-12-09</p></div>
-            <div><span>轨迹歌曲</span><strong>217 首</strong><p>窗口内进入过 Hot 100 的歌曲</p></div>
-            <div><span>官方周数事件</span><strong>13 条</strong><p>逐篇核对的单曲里程碑文章</p></div>
-            <div><span>专题状态</span><strong>{{ formatNumber(milestones.summary.songs) }} 首</strong><p>只证明最高档，不生成日期</p></div>
+            <div>
+              <span>周榜窗口</span>
+              <strong>{{ chart.coverage.weeks_in_window }} 周</strong>
+              <p>{{ chart.coverage.window_from }} 至 {{ chart.coverage.window_to }}</p>
+            </div>
+            <div>
+              <span>轨迹歌曲</span>
+              <strong>{{ formatNumber(chartedSongCount) }} 首</strong>
+              <p>窗口内至少上榜 1 周的歌曲</p>
+            </div>
+            <div>
+              <span>带日期突破事件</span>
+              <strong>{{ formatNumber(milestones.summary.events) }} 条</strong>
+              <p>
+                {{ milestones.summary.articles.featured }} 篇单曲稿 +
+                {{ milestones.summary.articles.weekly_surveys }} 篇周报解析
+              </p>
+            </div>
+            <div>
+              <span>其中可算周数</span>
+              <strong>{{ formatNumber(milestones.summary.events_with_weeks) }} 条</strong>
+              <p>
+                stated {{ basisCount('official_stated') }} · chart {{ basisCount('official_chart') }} · computed
+                {{ basisCount('computed_chart') }}
+              </p>
+            </div>
+            <div>
+              <span>专题状态</span>
+              <strong>{{ formatNumber(milestones.summary.songs) }} 首</strong>
+              <p>只证明最高档，不生成日期</p>
+            </div>
+            <div>
+              <span>在榜锚点窗口</span>
+              <strong>{{ milestones.summary.streaming_window.weeks }} 周</strong>
+              <p>
+                Streaming Songs 周榜 {{ milestones.summary.streaming_window.from }} →
+                {{ milestones.summary.streaming_window.to }}
+              </p>
+            </div>
           </div>
           <div class="compliance-note">
             <span>COMPLIANCE / 非商业</span>
@@ -669,7 +715,7 @@ blockquote {
 
 .boundary-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0;
   margin-top: 28px;
   border-top: 1px solid var(--line);

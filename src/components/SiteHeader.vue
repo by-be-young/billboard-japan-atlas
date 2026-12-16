@@ -112,7 +112,7 @@ onBeforeUnmount(() => {
           </RouterLink>
         </nav>
         <div class="mobile-meta">
-          <span>种子数据 · 8 周 · 100 名</span>
+          <span>静态快照 · {{ chart.coverage.weeks_in_window }} 周 · 100 名</span>
           <span>非商业粉丝项目</span>
         </div>
       </div>

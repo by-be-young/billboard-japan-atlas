@@ -1,14 +1,46 @@
 #!/usr/bin/env python3
-"""Build the small, auditable seed dataset for the first UI milestone.
+"""Build the static dataset for J-Chart Atlas from public Billboard JAPAN pages.
 
-This is intentionally not the production pipeline. It fetches a bounded set of
-public Billboard JAPAN pages, keeps the original HTML in .cache/ for inspection,
-and emits compact JSON files that the Vue app can load without a backend.
+v0.4 pipeline (no backend, auditable, cache-first):
+
+1. Hot 100 weekly charts
+   - Starts at the newest chart (no query params) and walks backwards through
+     the official "＜ LastWeek" link until the window start (2025-01-01).
+   - Every raw HTML page is cached under .cache/billboard/hot100_<date>.html.
+
+2. Streaming milestone events
+   - Weekly survey articles ("ストリーミングまとめ", 2024-07-31 →) are pulled
+     from the site-wide news search JSON endpoint and parsed into events:
+     (chart date, threshold, artist, title, release date).
+   - Chart date is taken from the "集計期間" line (period end + 3 days =
+     Wednesday). Fallbacks: explicit "YYYY年M月D日公開" or publication date.
+   - For each event the weeks-to-milestone are resolved in this order:
+       a. official_stated  — 13 hand-verified single-song articles (featured)
+       b. official_chart   — the song is on that week's Streaming Songs top 100:
+                             read the official "チャートイン：N"
+       c. computed_chart   — the song is not on that week's chart, but has an
+                             official chart-in anchor within the contiguous
+                             Streaming Songs window (2024-07-31 → 2026-12-09).
+                             chart-in only advances on weeks on chart, so the
+                             value at the last charted week before the event is
+                             the chart-in at the milestone week. Validated on
+                             every official_chart event that has a prior
+                             appearance (207/207 matched in this build).
+       d. unresolved       — no Streaming Songs record before the event, or the
+                             chart week itself is not published yet (2026-12-16).
+   - The same anchor identity verifies official_chart rows against their
+     previous appearance; any mismatch aborts the build.
+
+3. Outputs (src/data/*.json, compact):
+   - chart.json      latest Hot 100 week + 102-week sparkline + weekly pulse
+   - songs.json      sparse per-song trajectories + aggregates (schema 2)
+   - milestones.json 1,050 status rows, 13 featured events, ~800 dated events
 
 Run:
     python scripts/fetch_seed_data.py
 
-The generated files are committed so `npm run dev` works offline.
+Network is only used for cache misses; the generated JSON is committed so
+`npm run dev` works offline.
 """
 
 from __future__ import annotations
@@ -19,9 +51,11 @@ import json
 import re
 import time
 import unicodedata
+import urllib.parse
 import urllib.request
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import date as date_cls
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -32,30 +66,36 @@ UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 )
-CHART_DATES = [
-    "2026-10-21",
-    "2026-10-28",
-    "2026-11-04",
-    "2026-11-11",
-    "2026-11-18",
-    "2026-11-25",
-    "2026-12-02",
-    "2026-12-09",
-]
+
 CHART_URL = "https://www.billboard-japan.com/charts/detail?a=hot100"
+STREAMING_URL = "https://www.billboard-japan.com/charts/detail?a=stsongs"
+NEWS_URL = "https://www.billboard-japan.com/d_news/detail/{news_id}/2"
+SEARCH_URL = (
+    "https://www.billboard-japan.com/search/dailynews.json"
+    "?search_word={word}&page={page}"
+)
 SPECIAL_URL = "https://www.billboard-japan.com/special/detail/5087"
 
+WINDOW_START = "2025-01-01"  # oldest Hot 100 week kept in the window (inclusive)
+WINDOW_END = "2026-12-09"  # newest Hot 100 week pinned for this release (the site is a snapshot)
+STREAMING_START = "2024-07-31"  # contiguous Streaming Songs coverage start
+STREAMING_END = "2026-12-09"  # newest Streaming Songs week used for lookups
+SUMMARY_KEYWORD = "ストリーミングまとめ"
 
-def fetch(url: str, filename: str) -> str:
+
+# --------------------------------------------------------------------------
+# fetch + text helpers
+# --------------------------------------------------------------------------
+def fetch(url: str, filename: str, min_size: int = 20_000, pause: float = 0.8) -> str:
     CACHE.mkdir(parents=True, exist_ok=True)
     path = CACHE / filename
-    if path.exists() and path.stat().st_size > 20_000:
+    if path.exists() and path.stat().st_size > min_size:
         return path.read_text(encoding="utf-8", errors="replace")
     req = urllib.request.Request(
         url,
         headers={
             "User-Agent": UA,
-            "Accept": "text/html,application/xhtml+xml",
+            "Accept": "text/html,application/xhtml+xml,application/json",
             "Accept-Language": "ja,en;q=0.8",
             "Connection": "close",
         },
@@ -65,8 +105,10 @@ def fetch(url: str, filename: str) -> str:
         try:
             with urllib.request.urlopen(req, timeout=60) as response:
                 body = response.read().decode("utf-8", errors="replace")
+            if len(body) < min_size:
+                raise ValueError(f"suspiciously small response ({len(body)} B): {url}")
             path.write_text(body, encoding="utf-8")
-            time.sleep(1.0)
+            time.sleep(pause)
             return body
         except Exception as error:  # network resets are common on this host
             last_error = error
@@ -85,11 +127,36 @@ def norm(value: str) -> str:
     return re.sub(r"[\s・･\-—–_/]+", "", value)
 
 
+def norm_base(value: str) -> str:
+    """Normalised title with a trailing parenthetical (feat./version notes) removed."""
+    value = unicodedata.normalize("NFKC", value).lower()
+    value = re.sub(r"\s*[\(（][^\)）]*[\)）]\s*$", "", value)
+    return re.sub(r"[\s・･\-—–_/]+", "", value)
+
+
 def song_id(title: str, artist: str) -> str:
     digest = hashlib.sha1(f"{norm(title)}::{norm(artist)}".encode()).hexdigest()
     return f"s_{digest[:10]}"
 
 
+def regime_for(date: str) -> str:
+    if date <= "2021-06-23":
+        return "S1"
+    if date <= "2025-06-25":
+        return "S2"
+    return "S3"
+
+
+def write_json(name: str, payload: Any) -> None:
+    DATA.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n"
+    (DATA / name).write_text(text, encoding="utf-8")
+    print(f"  wrote {name}: {len(text.encode('utf-8')):,} B")
+
+
+# --------------------------------------------------------------------------
+# Hot 100
+# --------------------------------------------------------------------------
 def parse_chart(page: str, url: str) -> dict[str, Any]:
     date_match = re.search(r"(\d{4})/(\d{2})/(\d{2}) 公開", page)
     if not date_match:
@@ -130,6 +197,7 @@ def parse_chart(page: str, url: str) -> dict[str, Any]:
         artist = plain(artist_match.group(1)) if artist_match else ""
 
         weeks_match = re.search(r"チャートイン：(\d+)", block)
+        weeks: int | None
         if weeks_match:
             weeks = int(weeks_match.group(1))
         else:
@@ -170,78 +238,430 @@ def parse_chart(page: str, url: str) -> dict[str, Any]:
     return {"date": date, "url": url, "entries": rows}
 
 
-def build_history(charts: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    dates = [chart["date"] for chart in charts]
-    songs: dict[str, dict[str, Any]] = {}
-    for index, chart in enumerate(charts):
-        for entry in chart["entries"]:
-            key = entry["id"]
-            record = songs.setdefault(
-                key,
+def last_week_url(page: str) -> str | None:
+    match = re.search(r'<a href="([^"]+)"[^>]*>\s*＜&nbsp;LastWeek', page)
+    if not match:
+        match = re.search(
+            r'href="([^"]*charts/detail\?a=hot100[^"]*year=[^"]*)"[^>]*>.*?LastWeek',
+            page,
+            flags=re.S,
+        )
+    if not match:
+        return None
+    return "https://www.billboard-japan.com" + html.unescape(match.group(1))
+
+
+def load_hot100_window() -> list[dict[str, Any]]:
+    """Walk Hot 100 weeks backwards through the official LastWeek links."""
+    newest_cache = CACHE / "hot100_latest.html"
+    if newest_cache.exists():
+        newest_cache.unlink()  # always refresh the newest page
+    newest_raw = fetch(CHART_URL, "hot100_latest.html")
+    chart = parse_chart(newest_raw, CHART_URL)
+    canonical = CACHE / f"hot100_{chart['date']}.html"
+    canonical.write_text(newest_raw, encoding="utf-8")
+
+    charts = [chart]
+    page = newest_raw
+    while chart["date"] > WINDOW_START:
+        url = last_week_url(page)
+        if not url:
+            print("  ! stopped: LastWeek link not found")
+            break
+        selector = re.search(r"year=(\d+)&month=(\d+)&day=(\d+)", url)
+        if not selector:
+            print("  ! stopped: unparsable LastWeek link", url)
+            break
+        sel = date_cls(*(int(group) for group in selector.groups()))
+        expected = (sel - timedelta(days=5)).isoformat()
+        page = fetch(url, f"hot100_{expected}.html")
+        chart = parse_chart(page, url)
+        if chart["date"] != expected:
+            print(f"  note: {expected} selector returned {chart['date']}")
+            (CACHE / f"hot100_{chart['date']}.html").write_text(page, encoding="utf-8")
+        charts.append(chart)
+        if len(charts) > 400:
+            raise RuntimeError("LastWeek walk did not terminate")
+
+    by_date: dict[str, dict[str, Any]] = {}
+    for item in charts:
+        if item["date"] in by_date:
+            continue  # newest URL may equal the canonical cached copy
+        by_date[item["date"]] = item
+    ordered = [by_date[date] for date in sorted(by_date)]
+
+    gaps = []
+    for a, b in zip(ordered, ordered[1:]):
+        delta = (date_cls.fromisoformat(b["date"]) - date_cls.fromisoformat(a["date"])).days
+        if delta != 7:
+            gaps.append((a["date"], b["date"], delta))
+    print(
+        f"  Hot 100 window: {len(ordered)} weeks "
+        f"{ordered[0]['date']} → {ordered[-1]['date']}"
+        + (f"  (gaps: {gaps})" if gaps else "  (no gaps)")
+    )
+    if gaps:
+        raise RuntimeError(f"Hot 100 window has non-weekly gaps: {gaps}")
+    return ordered
+
+
+# --------------------------------------------------------------------------
+# Weekly streaming surveys → events
+# --------------------------------------------------------------------------
+PERIOD_RE = re.compile(
+    r"集計期間[：:]\s*(\d{4})年(\d{1,2})月(\d{1,2})日\s*[～〜~]\s*"
+    r"(?:(\d{4})年)?(?:(\d{1,2})月)?(\d{1,2})日"
+)
+EXPLICIT_RE = re.compile(r"(\d{4})年(\d{1,2})月(\d{1,2})日公開")
+THRESHOLD_RE = re.compile(r"^■\s*([0-9０-９]+)\s*億回")
+DATE_LINE_RE = re.compile(r"^(\d{4})/(\d{1,2})/(\d{1,2})")
+SONG_LINE_RE = re.compile(r"^(.+?)「(.+)」$")
+
+
+def resolve_chart_date(published: str, text: str) -> tuple[str, str]:
+    """The chart Wednesday a weekly survey refers to.
+
+    A survey's own "集計期間" always ends on Sunday; the chart is published the
+    Wednesday after (period end + 3 days). Example: 2025-05-12〜05-18 → 2025-05-21.
+    """
+    period = PERIOD_RE.search(text)
+    if period:
+        y1, m1, d1, y2, m2, d2 = period.groups()
+        end = date_cls(int(y2 or y1), int(m2 or m1), int(d2))
+        return (end + timedelta(days=3)).isoformat(), "period_end"
+    explicit = EXPLICIT_RE.search(text)
+    if explicit:
+        y, m, d = (int(value) for value in explicit.groups())
+        return date_cls(y, m, d).isoformat(), "body_explicit"
+    pub = datetime.strptime(published[:10], "%Y/%m/%d").date()
+    delta = (2 - pub.weekday()) % 7  # next/this Wednesday
+    return (pub + timedelta(days=delta)).isoformat(), "derived_publication"
+
+
+def load_summary_articles() -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    page = 1
+    page_count = 1
+    while page <= page_count and page <= 80:
+        url = SEARCH_URL.format(
+            word=urllib.parse.quote(SUMMARY_KEYWORD), page=page
+        )
+        raw = fetch(url, f"search_summary_p{page}.json", min_size=200)
+        payload = json.loads(raw)
+        if not isinstance(payload, list) or not payload:
+            break
+        block = payload[0]
+        page_count = int(block.get("page_count") or 1)
+        batch = block.get("data") or []
+        if not batch:
+            break
+        items.extend(batch)
+        page += 1
+    unique: dict[str, dict[str, Any]] = {}
+    for item in items:
+        unique.setdefault(item["id"], item)
+    ordered = sorted(unique.values(), key=lambda entry: entry["date"])
+    (CACHE / "summary_articles.json").write_text(
+        json.dumps(ordered, ensure_ascii=False), encoding="utf-8"
+    )
+    print(f"  weekly survey articles: {len(ordered)}")
+    return ordered
+
+
+def plain_lines(fragment: str) -> list[str]:
+    text = re.sub(r"<br\s*/?>", "\n", fragment)
+    text = re.sub(r"</p>", "\n", text)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = html.unescape(text).replace("\u3000", " ")
+    return [line.strip() for line in text.splitlines() if line.strip()]
+
+
+def parse_summary_events(articles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Parse every survey body into (threshold, artist, title, release) rows."""
+    events: list[dict[str, Any]] = []
+    mismatched_articles: list[tuple[str, int | None, int]] = []
+    for article in articles:
+        lines = plain_lines(article["body"])
+        text = "\n".join(lines)
+        chart_date, date_source = resolve_chart_date(article["date"], text)
+        announced = re.search(r"新たに(\d+)曲", text)
+        announced_n = int(announced.group(1)) if announced else None
+
+        threshold: int | None = None
+        parsed: list[tuple[int, str, str, str | None]] = []
+        pending: tuple[str, str] | None = None
+
+        def flush(release: str | None) -> None:
+            nonlocal pending
+            if pending is not None:
+                assert threshold is not None
+                parsed.append((threshold, pending[0], pending[1], release))
+                pending = None
+
+        for line in lines:
+            heading = THRESHOLD_RE.match(line)
+            if heading:
+                flush(None)
+                threshold = int(heading.group(1))
+                continue
+            if threshold is None:
+                continue
+            if line.startswith(("★", "※", "http", "（", "(")):
+                continue
+            date_match = DATE_LINE_RE.match(line)
+            if date_match and pending is not None:
+                y, mo, d = (int(value) for value in date_match.groups())
+                flush(f"{y:04d}-{mo:02d}-{d:02d}")
+                continue
+            song_match = SONG_LINE_RE.match(line)
+            if song_match and "リリース" not in line:
+                flush(None)
+                pending = (song_match.group(1).strip(), song_match.group(2).strip())
+        flush(None)
+
+        if announced_n is not None and announced_n != len(parsed):
+            mismatched_articles.append((article["id"], announced_n, len(parsed)))
+        for th, artist, title, release in parsed:
+            events.append(
                 {
-                    "id": key,
-                    "title": entry["title"],
-                    "artist": entry["artist"],
-                    "ranks": [None] * len(dates),
-                    "points": [None] * len(dates),
-                    "weeks_seen": [None] * len(dates),
-                },
+                    "news_id": article["id"],
+                    "published": article["date"],
+                    "chart_date": chart_date,
+                    "date_basis": date_source,
+                    "threshold": th,
+                    "artist": artist,
+                    "title": title,
+                    "release_date": release,
+                }
             )
-            record["ranks"][index] = entry["rank"]
-            record["points"][index] = entry["points"]
-            record["weeks_seen"][index] = entry["weeks_on_chart"]
-    for record in songs.values():
-        ranks = record["ranks"]
-        points = record["points"]
-        present = [i for i, value in enumerate(ranks) if value is not None]
-        record["first_date"] = dates[present[0]] if present else None
-        record["last_date"] = dates[present[-1]] if present else None
-        record["peak"] = min((ranks[i] for i in present), default=None)
-        record["latest_rank"] = ranks[present[-1]] if present else None
-        record["weeks_on_chart"] = (
-            record["weeks_seen"][present[-1]] if present else None
-        )
-        record["points_available_weeks"] = sum(value is not None for value in points)
-        record["points_max"] = max(
-            (value for value in points if value is not None), default=None
-        )
-        record["has_history"] = bool(present)
-        record["is_new"] = bool(present and record["latest_rank"] is not None and record["weeks_on_chart"] == 1)
-    return songs
+    print(
+        f"  parsed events: {len(events)} from {len(articles)} articles; "
+        f"article count mismatches: {len(mismatched_articles)} {mismatched_articles[:4]}"
+    )
+    return events
 
 
-def parse_special(page: str) -> list[dict[str, Any]]:
-    text = re.sub(r"<br\s*/?>", "\n", page, flags=re.I)
-    text = re.sub(r"<[^>]+>", "\n", text)
-    text = html.unescape(text)
-    artist: str | None = None
-    items: list[tuple[str, str, int]] = []
-    for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line:
+# --------------------------------------------------------------------------
+# Streaming Songs weekly charts (2018 anchor window: 2024-07-31 → 2026-12-09)
+# --------------------------------------------------------------------------
+def parse_streaming_chart(page: str) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for rank_text, block in re.findall(
+        r'<tr class="rank(\d+)"[^>]*>(.*?)</tr>', page, flags=re.S
+    ):
+        rank = int(rank_text)
+        if rank > 100:
             continue
-        artist_match = re.match(r"^◆(.+)$", line)
-        if artist_match:
-            artist = artist_match.group(1).strip()
+        title_match = re.search(
+            r'<p class="musuc_title">\s*(.*?)\s*</p>', block, flags=re.S
+        )
+        artist_match = re.search(
+            r'<p class="artist_name">(.*?)</p>', block, flags=re.S
+        )
+        weeks_match = re.search(r"チャートイン：(\d+)", block)
+        rows.append(
+            {
+                "rank": rank,
+                "title": plain(title_match.group(1)) if title_match else "",
+                "artist": plain(artist_match.group(1)) if artist_match else "",
+                "weeks": int(weeks_match.group(1)) if weeks_match else None,
+            }
+        )
+    rows.sort(key=lambda item: item["rank"])
+    return rows
+
+
+def load_streaming_charts() -> dict[str, list[dict[str, Any]]]:
+    charts: dict[str, list[dict[str, Any]]] = {}
+    for path in sorted(CACHE.glob("stsongs_*.html")):
+        match = re.match(r"stsongs_(\d{4}-\d{2}-\d{2})\.html$", path.name)
+        if not match:
             continue
-        song_match = re.match(r"^「(.+)」(\d+)億回$", line)
-        if song_match and artist:
-            items.append((artist, song_match.group(1).strip(), int(song_match.group(2))))
-    best: dict[tuple[str, str], int] = {}
-    for artist_name, title, threshold in items:
-        key = (artist_name, title)
-        best[key] = max(best.get(key, 0), threshold)
-    return [
-        {
-            "id": song_id(title, artist_name),
-            "title": title,
-            "artist": artist_name,
-            "highest": threshold,
-        }
-        for (artist_name, title), threshold in best.items()
-    ]
+        date = match.group(1)
+        if not (STREAMING_START <= date <= STREAMING_END):
+            continue
+        page = path.read_text(encoding="utf-8", errors="replace")
+        page_date = re.search(r"(\d{4})/(\d{2})/(\d{2}) 公開", page)
+        if page_date:
+            page_date_text = "-".join(page_date.groups())
+            if page_date_text != date:
+                print(f"  note: {path.name} reports chart date {page_date_text}")
+                date = page_date_text
+        charts[date] = parse_streaming_chart(page)
+
+    expected: list[str] = []
+    cursor = date_cls.fromisoformat(STREAMING_START)
+    last = date_cls.fromisoformat(STREAMING_END)
+    while cursor <= last:
+        expected.append(cursor.isoformat())
+        cursor += timedelta(days=7)
+    missing = [day for day in expected if day not in charts]
+    print(
+        f"  Streaming Songs charts: {len(charts)} weeks in window, "
+        f"{len(missing)} missing {missing[:5]}"
+    )
+    if missing:
+        raise RuntimeError(f"Streaming Songs window is not contiguous: {missing[:10]}")
+    return charts
 
 
+def build_streaming_index(charts: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    songs: dict[tuple[str, str], dict[str, Any]] = {}
+    by_title: dict[str, set[tuple[str, str]]] = {}
+    by_base: dict[str, set[tuple[str, str]]] = {}
+    for date in sorted(charts):
+        for row in charts[date]:
+            key = (norm(row["title"]), norm(row["artist"]))
+            record = songs.setdefault(
+                key, {"title": row["title"], "artist": row["artist"], "seen": []}
+            )
+            record["seen"].append((date, row["weeks"]))
+            by_title.setdefault(norm(row["title"]), set()).add(key)
+            by_base.setdefault(norm_base(row["title"]), set()).add(key)
+    return {"songs": songs, "by_title": by_title, "by_base": by_base}
+
+
+def find_streaming_key(
+    title: str, artist: str, index: dict[str, Any]
+) -> tuple[str, str] | None:
+    songs = index["songs"]
+    nt, na = norm(title), norm(artist)
+    if (nt, na) in songs:
+        return (nt, na)
+    if len(index["by_title"].get(nt, ())) == 1:
+        return next(iter(index["by_title"][nt]))
+    nb = norm_base(title)
+    if len(index["by_base"].get(nb, ())) == 1:
+        return next(iter(index["by_base"][nb]))
+    return None
+
+
+def resolve_summary_events(
+    events: list[dict[str, Any]],
+    charts: dict[str, list[dict[str, Any]]],
+    index: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Attach weeks + basis to every survey event and verify the anchor identity."""
+    anchor_ok = 0
+    anchor_bad: list[str] = []
+    stats: Counter[str] = Counter()
+    resolved: list[dict[str, Any]] = []
+
+    for event in events:
+        chart_date = event["chart_date"]
+        if chart_date not in charts:
+            stats["pending_chart_page"] += 1
+            resolved.append(
+                {
+                    **event,
+                    "weeks": None,
+                    "basis": None,
+                    "anchor": None,
+                    "unresolved_reason": "chart_page_not_published",
+                }
+            )
+            continue
+        rows = charts[chart_date]
+        nt, na = norm(event["title"]), norm(event["artist"])
+        hit = None
+        for row in rows:
+            if norm(row["title"]) == nt and norm(row["artist"]) == na:
+                hit = row
+                break
+        if hit is None:
+            candidates = [
+                row
+                for row in rows
+                if norm_base(row["title"]) == norm_base(event["title"])
+                and norm(row["artist"]) == na
+            ]
+            if len(candidates) == 1:
+                hit = candidates[0]
+
+        if hit is not None:
+            key = (norm(hit["title"]), norm(hit["artist"]))
+            seen = index["songs"][key]["seen"]
+            position = next(i for i, (day, _) in enumerate(seen) if day == chart_date)
+            if position > 0:
+                # Anchor identity: chart-in advances by exactly 1 per charted
+                # week, and `seen` lists charted weeks only — so the previous
+                # charted appearance must carry (weeks - 1).
+                prev_weeks = seen[position - 1][1]
+                predicted = prev_weeks + 1
+                if predicted == hit["weeks"]:
+                    anchor_ok += 1
+                else:
+                    anchor_bad.append(
+                        f"{hit['title']} / {hit['artist']} @ {chart_date}: "
+                        f"official {hit['weeks']} vs predicted {predicted}"
+                    )
+            stats["official_chart"] += 1
+            resolved.append(
+                {
+                    **event,
+                    "weeks": hit["weeks"],
+                    "basis": "official_chart",
+                    "anchor": None,
+                    "unresolved_reason": None,
+                    "stream_title": hit["title"],
+                    "stream_artist": hit["artist"],
+                }
+            )
+            continue
+
+        key = find_streaming_key(event["title"], event["artist"], index)
+        if key is None:
+            stats["unresolved_no_stream_record"] += 1
+            resolved.append(
+                {
+                    **event,
+                    "weeks": None,
+                    "basis": None,
+                    "anchor": None,
+                    "unresolved_reason": "never_on_streaming_chart_in_window",
+                }
+            )
+            continue
+        seen = index["songs"][key]["seen"]
+        prior = [(day, weeks) for day, weeks in seen if day <= chart_date]
+        if not prior:
+            stats["unresolved_appears_later"] += 1
+            resolved.append(
+                {
+                    **event,
+                    "weeks": None,
+                    "basis": None,
+                    "anchor": None,
+                    "unresolved_reason": "first_stream_appearance_after_event",
+                }
+            )
+            continue
+        anchor_date, anchor_weeks = prior[-1]
+        stats["computed_chart"] += 1
+        resolved.append(
+            {
+                **event,
+                "weeks": anchor_weeks,
+                "basis": "computed_chart",
+                "anchor": {"date": anchor_date, "weeks": anchor_weeks},
+                "unresolved_reason": None,
+                "stream_title": index["songs"][key]["title"],
+                "stream_artist": index["songs"][key]["artist"],
+            }
+        )
+
+    print(f"  resolution: {dict(stats)}")
+    print(f"  anchor identity check: {anchor_ok} ok / {len(anchor_bad)} mismatched")
+    if anchor_bad:
+        for line in anchor_bad[:10]:
+            print("   !", line)
+        raise RuntimeError("chart-in anchor identity failed; refusing to emit data")
+    return resolved
+
+
+# --------------------------------------------------------------------------
+# Curated official_stated events (hand-verified single-song articles)
+# --------------------------------------------------------------------------
 FEATURED = [
     {
         "title": "AIZO",
@@ -390,84 +810,220 @@ FEATURED = [
 ]
 
 
+def parse_special(page: str) -> list[dict[str, Any]]:
+    text = re.sub(r"<br\s*/?>", "\n", page, flags=re.I)
+    text = re.sub(r"<[^>]+>", "\n", text)
+    text = html.unescape(text)
+    artist: str | None = None
+    items: list[tuple[str, str, int]] = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        artist_match = re.match(r"^◆(.+)$", line)
+        if artist_match:
+            artist = artist_match.group(1).strip()
+            continue
+        song_match = re.match(r"^「(.+)」(\d+)億回$", line)
+        if song_match and artist:
+            items.append((artist, song_match.group(1).strip(), int(song_match.group(2))))
+    best: dict[tuple[str, str], int] = {}
+    for artist_name, title, threshold in items:
+        key = (artist_name, title)
+        best[key] = max(best.get(key, 0), threshold)
+    return [
+        {
+            "id": song_id(title, artist_name),
+            "title": title,
+            "artist": artist_name,
+            "highest": threshold,
+        }
+        for (artist_name, title), threshold in best.items()
+    ]
+
+
+# --------------------------------------------------------------------------
+# Songs (schema 2: sparse trace + aggregate facts)
+# --------------------------------------------------------------------------
+def build_song_records(
+    charts: list[dict[str, Any]],
+    statuses: list[dict[str, Any]],
+    events: list[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    dates = [chart["date"] for chart in charts]
+    weeks_total = len(dates)
+    latest_date = dates[-1]
+    records: dict[str, dict[str, Any]] = {}
+
+    for week_index, chart in enumerate(charts):
+        for entry in chart["entries"]:
+            record = records.setdefault(
+                entry["id"],
+                {
+                    "id": entry["id"],
+                    "title": entry["title"],
+                    "artist": entry["artist"],
+                    "has_history": True,
+                    "trace": [],
+                    "_weeks_on_chart": None,
+                    "_source": chart["url"],
+                },
+            )
+            step: list[int] = [week_index, entry["rank"]]
+            if entry["points"] is not None:
+                step.append(entry["points"])
+            record["trace"].append(step)
+            record["_weeks_on_chart"] = entry["weeks_on_chart"]
+
+    for record in records.values():
+        trace = record["trace"]
+        indices = [step[0] for step in trace]
+        ranks = [step[1] for step in trace]
+        points = [step[2] for step in trace if len(step) > 2]
+        peak = min(ranks)
+        runs = 1 + sum(
+            1 for a, b in zip(indices, indices[1:]) if b - a > 1
+        )
+        weeks_on_chart = record.pop("_weeks_on_chart")
+        record.update(
+            {
+                "first_date": dates[indices[0]],
+                "last_date": dates[indices[-1]],
+                "latest_rank": ranks[-1],
+                "peak": peak,
+                "peak_date": dates[indices[ranks.index(peak)]],
+                "weeks_in_window": len(trace),
+                "weeks_on_chart": weeks_on_chart,
+                "top10_weeks": sum(1 for rank in ranks if rank <= 10),
+                "top3_weeks": sum(1 for rank in ranks if rank <= 3),
+                "longest_run": max(_consecutive_run_lengths(indices), default=0),
+                "reentries": runs - 1,
+                "points_max": max(points) if points else None,
+                "points_available_weeks": len(points),
+                "is_new": bool(
+                    indices[-1] == weeks_total - 1 and weeks_on_chart == 1
+                ),
+            }
+        )
+        record.setdefault("status_highest", None)
+
+    # status rows (1,050 official 1億+ songs) — attach or create.
+    for status in statuses:
+        record = records.get(status["id"])
+        if record is None:
+            records[status["id"]] = {
+                "id": status["id"],
+                "title": status["title"],
+                "artist": status["artist"],
+                "has_history": False,
+                "trace": [],
+                "status_highest": status["highest"],
+                "source": SPECIAL_URL,
+            }
+            continue
+        record["status_highest"] = status["highest"]
+
+    # songs that only have dated milestone events keep a minimal record too.
+    for event in events:
+        if event["song_id"] in records:
+            continue
+        records[event["song_id"]] = {
+            "id": event["song_id"],
+            "title": event["title"],
+            "artist": event["artist"],
+            "has_history": False,
+            "trace": [],
+            "status_highest": None,
+            "source": event["source"],
+        }
+
+    ordered: dict[str, dict[str, Any]] = {}
+    history_order = [
+        "id", "title", "artist", "has_history", "trace",
+        "first_date", "last_date", "latest_rank", "peak", "peak_date",
+        "weeks_in_window", "weeks_on_chart", "top10_weeks", "top3_weeks",
+        "longest_run", "reentries", "points_max", "points_available_weeks",
+        "is_new", "status_highest", "source",
+    ]
+    simple_order = ["id", "title", "artist", "has_history", "trace", "status_highest", "source"]
+    for key in sorted(
+        records,
+        key=lambda k: (-records[k].get("weeks_in_window", 0), records[k]["title"]),
+    ):
+        raw = records[key]
+        raw["source"] = raw.pop("_source") if "_source" in raw else raw.get("source")
+        raw.pop("badges", None)
+        raw.setdefault("status_highest", None)
+        if raw["has_history"]:
+            ordered[key] = {field: raw.get(field) for field in history_order}
+        else:
+            ordered[key] = {field: raw.get(field) for field in simple_order}
+    return ordered
+
+
+def _consecutive_run_lengths(indices: list[int]) -> list[int]:
+    lengths: list[int] = []
+    run = 1
+    for a, b in zip(indices, indices[1:]):
+        if b - a == 1:
+            run += 1
+        else:
+            lengths.append(run)
+            run = 1
+    if indices:
+        lengths.append(run)
+    return lengths
+
+
+def _badges(record: dict[str, Any]) -> list[str]:
+    badges: list[str] = []
+    if record["latest_rank"] is not None and record["latest_rank"] <= 10:
+        badges.append("top10")
+    if record["is_new"]:
+        badges.append("new_entry")
+    if record["points_available_weeks"] >= 4:
+        badges.append("points_trace")
+    if record["peak"] == 1:
+        badges.append("number_one")
+    return badges
+
+
+def _badges(record: dict[str, Any]) -> list[str]:
+    """Legacy helper kept out of the payload: badges are derived in the UI."""
+    badges: list[str] = []
+    if record["latest_rank"] is not None and record["latest_rank"] <= 10:
+        badges.append("top10")
+    if record["is_new"]:
+        badges.append("new_entry")
+    if record["points_available_weeks"] >= 4:
+        badges.append("points_trace")
+    if record["peak"] == 1:
+        badges.append("number_one")
+    return badges
+
+
+# --------------------------------------------------------------------------
+# main build
+# --------------------------------------------------------------------------
 def main() -> None:
     DATA.mkdir(parents=True, exist_ok=True)
-    charts: list[dict[str, Any]] = []
-    from datetime import date as date_cls, timedelta
-
-    newest = CHART_DATES[-1]
-    for date in CHART_DATES:
-        # The public date selector addresses the Monday *after* a past chart
-        # Wednesday and returns that previous Wednesday. The newest chart is a
-        # separate "Newest" page without date parameters.
-        if date == newest:
-            url = CHART_URL
-        else:
-            year, month, day = map(int, date.split("-"))
-            selector = date_cls(year, month, day) + timedelta(days=5)
-            url = (
-                f"{CHART_URL}&year={selector.year}&month={selector.month:02d}"
-                f"&day={selector.day:02d}"
-            )
-        page = fetch(url, f"hot100_{date}.html")
-        chart = parse_chart(page, url)
-        if chart["date"] != date:
-            raise ValueError(f"date mismatch: wanted {date}, got {chart['date']}")
-        charts.append(chart)
-        print(f"chart {date}: {len(chart['entries'])} rows")
-
+    generated_at = datetime.now(timezone.utc).isoformat()
+    print("1/5 Hot 100 window")
+    charts = [chart for chart in load_hot100_window() if chart["date"] <= WINDOW_END]
+    window_dates = [chart["date"] for chart in charts]
     latest = charts[-1]
     previous = charts[-2]
-    latest_ids = {entry["id"] for entry in latest["entries"]}
-    previous_ids = {entry["id"] for entry in previous["entries"]}
-    exits = len(previous_ids - latest_ids)
-    new_count = sum(1 for entry in latest["entries"] if entry["is_new"])
-    previous_top10 = {
-        entry["id"] for entry in previous["entries"] if entry["rank"] <= 10
-    }
-    top10 = [entry for entry in latest["entries"] if entry["rank"] <= 10]
-    top10_retention = sum(entry["id"] in previous_top10 for entry in top10)
-    top10_exits = len(previous_top10 - {entry["id"] for entry in top10})
-    points_count = sum(entry["points"] is not None for entry in latest["entries"])
 
-    # The 8-week window is enough for a meaningful seed trajectory without
-    # pretending that it is the full historical product.
-    history = build_history(charts)
-    for entry in latest["entries"]:
-        record = history[entry["id"]]
-        entry["sparkline"] = record["ranks"]
-        entry["peak"] = record["peak"]
-        entry["points_available_weeks"] = record["points_available_weeks"]
+    print("2/5 weekly streaming surveys")
+    articles = load_summary_articles()
+    summary_raw = parse_summary_events(articles)
 
-    chart_payload = {
-        "schema": 1,
-        "chart": "hot100",
-        "chart_label": "JAPAN HOT 100",
-        "date": latest["date"],
-        "source": latest["url"],
-        "source_root": CHART_URL,
-        "fetched_at": datetime.now(timezone.utc).isoformat(),
-        "coverage": {
-            "entries": len(latest["entries"]),
-            "points_published": points_count,
-            "points_ratio": round(points_count / len(latest["entries"]), 3),
-            "weeks_in_seed": len(charts),
-            "note": "Billboard JAPAN 公开页仅对前 50 名显示综合点数；51–100 名保留名次，不补零、不估算。",
-        },
-        "summary": {
-            "new": new_count,
-            "exits": exits,
-            "top10_retention": top10_retention,
-            "top10_exits": top10_exits,
-            "turnover": round(new_count / 100, 3),
-        },
-        "entries": latest["entries"],
-    }
-    (DATA / "chart.json").write_text(
-        json.dumps(chart_payload, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    print("3/5 Streaming Songs weekly charts + resolution")
+    streaming_charts = load_streaming_charts()
+    streaming_index = build_streaming_index(streaming_charts)
+    resolved_summary = resolve_summary_events(summary_raw, streaming_charts, streaming_index)
 
+    print("4/5 special page + merge events")
     special_page = fetch(SPECIAL_URL, "special_5087.html")
     special_date_match = re.search(r"(\d{4})/(\d{2})/(\d{2})", special_page)
     special_date = (
@@ -488,6 +1044,21 @@ def main() -> None:
         candidates = status_by_title.get(norm(title), [])
         return candidates[0] if len(candidates) == 1 else None
 
+    # Hot 100 window lookup for event → song_id (so event songs reuse chart ids).
+    window_records = build_song_records(charts, [], [])
+    window_lookup: dict[tuple[str, str], str] = {}
+    for record in window_records.values():
+        window_lookup[(norm(record["title"]), norm(record["artist"]))] = record["id"]
+
+    def resolve_song_id(title: str, artist: str) -> tuple[str, int | None]:
+        status = find_status(title, artist)
+        if status:
+            return status["id"], status["highest"]
+        hit = window_lookup.get((norm(title), norm(artist)))
+        if hit:
+            return hit, None
+        return song_id(title, artist), None
+
     featured_events: list[dict[str, Any]] = []
     for item in FEATURED:
         status = find_status(item["title"], item.get("status_artist", item["artist"]))
@@ -505,29 +1076,202 @@ def main() -> None:
                 "family": "chart_in",
                 "regime": item["regime"],
                 "cohort": item["cohort"],
-                "source": f"https://www.billboard-japan.com/d_news/detail/{item['news_id']}/2",
+                "source_type": "individual_article",
+                "source": NEWS_URL.format(news_id=item["news_id"]),
                 "official_text": item["official_text"],
                 "confidence": "high",
                 "status_highest": status["highest"] if status else item["threshold"],
             }
         )
+    featured_keys = {
+        (norm(event["title"]), event["threshold"]) for event in featured_events
+    }
 
-    status_payload = []
-    for item in statuses:
-        status_payload.append(
+    summary_events: list[dict[str, Any]] = []
+    duplicates_dropped = 0
+    seen_keys: set[tuple[str, int]] = set()
+    for raw in sorted(resolved_summary, key=lambda e: (e["chart_date"], e["threshold"])):
+        key = (norm(raw["title"]), raw["threshold"])
+        if key in featured_keys:
+            duplicates_dropped += 1
+            continue
+        if key in seen_keys:
+            duplicates_dropped += 1
+            continue
+        seen_keys.add(key)
+        sid, status_highest = resolve_song_id(raw["title"], raw["artist"])
+        has_weeks = raw["weeks"] is not None
+        summary_events.append(
             {
-                **item,
-                "label": f"{item['highest']}億",
-                "featured": any(
-                    event["song_id"] == item["id"] for event in featured_events
-                ),
-                "in_seed_chart": item["id"] in history,
+                "song_id": sid,
+                "title": raw["title"],
+                "artist": raw["artist"],
+                "threshold": raw["threshold"],
+                "label": f"{raw['threshold']}億",
+                "weeks": raw["weeks"],
+                "date": raw["chart_date"],
+                "basis": raw["basis"],
+                "family": "chart_in" if has_weeks else None,
+                "regime": regime_for(raw["chart_date"]),
+                "cohort": "unknown",
+                "source_type": "weekly_summary",
+                "source": NEWS_URL.format(news_id=raw["news_id"]),
+                "date_basis": raw["date_basis"],
+                "release_date": raw["release_date"],
+                "anchor": raw["anchor"],
+                "unresolved_reason": raw["unresolved_reason"],
+                "confidence": "medium" if has_weeks else "low",
+                "status_highest": status_highest,
             }
         )
+    print(
+        f"  events merged: {len(featured_events)} stated + {len(summary_events)} survey "
+        f"(dropped {duplicates_dropped} duplicates)"
+    )
+
+    all_events = sorted(
+        featured_events + summary_events,
+        key=lambda event: (event["date"], event["threshold"], event["title"]),
+        reverse=True,
+    )
+
+    # ---- chart.json ------------------------------------------------------
+    latest_ids = {entry["id"] for entry in latest["entries"]}
+    previous_ids = {entry["id"] for entry in previous["entries"]}
+    exits = len(previous_ids - latest_ids)
+    new_count = sum(1 for entry in latest["entries"] if entry["is_new"])
+    previous_top10 = {entry["id"] for entry in previous["entries"] if entry["rank"] <= 10}
+    top10 = [entry for entry in latest["entries"] if entry["rank"] <= 10]
+    top10_retention = sum(entry["id"] in previous_top10 for entry in top10)
+    top10_exits = len(previous_top10 - {entry["id"] for entry in top10})
+    points_count = sum(entry["points"] is not None for entry in latest["entries"])
+
+    # weekly pulse series (new / exits / top10 retention / turnover)
+    weekly_pulse: list[dict[str, Any]] = []
+    for index in range(1, len(charts)):
+        prev_chart, chart = charts[index - 1], charts[index]
+        prev_chart_top10 = {
+            entry["id"] for entry in prev_chart["entries"] if entry["rank"] <= 10
+        }
+        new_n = sum(1 for entry in chart["entries"] if entry["is_new"])
+        weekly_pulse.append(
+            {
+                "date": chart["date"],
+                "new": new_n,
+                "exits": len({entry["id"] for entry in prev_chart["entries"]} - {entry["id"] for entry in chart["entries"]}),
+                "top10_retention": sum(
+                    entry["id"] in prev_chart_top10
+                    for entry in chart["entries"]
+                    if entry["rank"] <= 10
+                ),
+                "turnover": round(new_n / 100, 2),
+            }
+        )
+
+    # dense sparklines over the whole window for the latest week's 100 entries
+    for entry in latest["entries"]:
+        record = window_records[entry["id"]]
+        dense: list[int | None] = [None] * len(window_dates)
+        for week_index, rank, *_ in record["trace"]:
+            dense[week_index] = rank
+        entry["sparkline"] = dense
+        entry["peak"] = record["peak"]
+        entry["points_available_weeks"] = record["points_available_weeks"]
+        entry["weeks_in_window"] = record["weeks_in_window"]
+
+    chart_payload = {
+        "schema": 2,
+        "chart": "hot100",
+        "chart_label": "JAPAN HOT 100",
+        "date": latest["date"],
+        "source": latest["url"],
+        "source_root": CHART_URL,
+        "fetched_at": generated_at,
+        "coverage": {
+            "entries": len(latest["entries"]),
+            "points_published": points_count,
+            "points_ratio": round(points_count / len(latest["entries"]), 3),
+            "weeks_in_window": len(charts),
+            "window_from": window_dates[0],
+            "window_to": window_dates[-1],
+            "note": "Billboard JAPAN 公开页仅对前 50 名显示综合点数；51–100 名保留名次，不补零、不估算。",
+        },
+        "summary": {
+            "new": new_count,
+            "exits": exits,
+            "top10_retention": top10_retention,
+            "top10_exits": top10_exits,
+            "turnover": round(new_count / 100, 3),
+        },
+        "weekly": weekly_pulse,
+        "entries": latest["entries"],
+    }
+    print("5/5 writing JSON")
+    write_json("chart.json", chart_payload)
+
+    # ---- songs.json ------------------------------------------------------
+    # events used only to seed minimal records for songs outside chart/status.
+    song_records = build_song_records(charts, statuses, all_events)
+    songs_payload = {
+        "schema": 2,
+        "generated_at": generated_at,
+        "window": {
+            "from": window_dates[0],
+            "to": window_dates[-1],
+            "weeks": len(window_dates),
+        },
+        "dates": window_dates,
+        "songs": song_records,
+    }
+    write_json("songs.json", songs_payload)
+
+    # ---- milestones.json -------------------------------------------------
+    event_counts_by_song = Counter(event["song_id"] for event in all_events)
+    status_payload = [
+        {
+            "id": item["id"],
+            "title": item["title"],
+            "artist": item["artist"],
+            "highest": item["highest"],
+            "label": f"{item['highest']}億",
+            "featured": any(event["song_id"] == item["id"] for event in featured_events),
+            "in_window_chart": item["id"] in window_records,
+            "event_count": event_counts_by_song.get(item["id"], 0),
+        }
+        for item in statuses
+    ]
     distribution = Counter(item["highest"] for item in statuses)
+    basis_counter = Counter(event["basis"] for event in all_events)
+    unresolved_counter = Counter(
+        event.get("unresolved_reason")
+        for event in summary_events
+        if event["weeks"] is None
+    )
+    threshold_rows = []
+    for threshold in sorted({event["threshold"] for event in all_events}):
+        group = [event for event in all_events if event["threshold"] == threshold]
+        threshold_rows.append(
+            {
+                "threshold": threshold,
+                "label": f"{threshold}億",
+                "events": len(group),
+                "with_weeks": sum(1 for event in group if event["weeks"] is not None),
+                "official": sum(
+                    1
+                    for event in group
+                    if event["basis"] in ("official_stated", "official_chart")
+                ),
+                "computed": sum(1 for event in group if event["basis"] == "computed_chart"),
+                "unresolved": sum(1 for event in group if event["weeks"] is None),
+            }
+        )
+    dated_status_songs = sum(
+        1 for item in statuses if event_counts_by_song.get(item["id"])
+    )
+    summary_weeks = sorted({event["chart_date"] for event in resolved_summary})
     milestones_payload = {
-        "schema": 1,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "schema": 2,
+        "generated_at": generated_at,
         "as_of": special_date,
         "source": SPECIAL_URL,
         "summary": {
@@ -538,6 +1282,33 @@ def main() -> None:
                 {"threshold": threshold, "label": f"{threshold}億", "count": count}
                 for threshold, count in sorted(distribution.items())
             ],
+            "events": len(all_events),
+            "events_with_weeks": sum(1 for event in all_events if event["weeks"] is not None),
+            "events_unresolved": sum(1 for event in all_events if event["weeks"] is None),
+            "event_songs": len({event["song_id"] for event in all_events}),
+            "dated_status_songs": dated_status_songs,
+            "basis": [
+                {"basis": basis, "label": label, "count": basis_counter.get(basis, 0)}
+                for basis, label in (
+                    ("official_stated", "官方明示周数"),
+                    ("official_chart", "突破周官方在榜数"),
+                    ("computed_chart", "按在榜周推算"),
+                )
+            ],
+            "thresholds": threshold_rows,
+            "articles": {
+                "weekly_surveys": len(articles),
+                "weekly_survey_weeks": len(summary_weeks),
+                "weekly_from": summary_weeks[0] if summary_weeks else None,
+                "weekly_to": summary_weeks[-1] if summary_weeks else None,
+                "featured": len(featured_events),
+            },
+            "streaming_window": {
+                "from": STREAMING_START,
+                "to": STREAMING_END,
+                "weeks": len(streaming_charts),
+            },
+            "unresolved_reasons": dict(unresolved_counter),
         },
         "regimes": [
             {"id": "S1", "from": "2017-01-02", "to": "2021-06-23", "scope": "top100"},
@@ -545,91 +1316,15 @@ def main() -> None:
             {"id": "S3", "from": "2025-07-02", "to": None, "scope": "top300_plus_outside"},
         ],
         "featured": featured_events,
+        "events": all_events,
         "status": status_payload,
     }
-    (DATA / "milestones.json").write_text(
-        json.dumps(milestones_payload, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-
-    # Merge chart songs and featured songs into one detail map. Songs outside
-    # the 8-week chart window keep only their official milestone context.
-    songs: dict[str, dict[str, Any]] = {}
-    for key, record in history.items():
-        songs[key] = {
-            "id": key,
-            "title": record["title"],
-            "artist": record["artist"],
-            "dates": [chart["date"] for chart in charts],
-            "ranks": record["ranks"],
-            "points": record["points"],
-            "latest_rank": record["latest_rank"],
-            "peak": record["peak"],
-            "first_date": record["first_date"],
-            "last_date": record["last_date"],
-            "weeks_on_chart": record["weeks_on_chart"],
-            "points_max": record["points_max"],
-            "points_available_weeks": record["points_available_weeks"],
-            "has_history": record["has_history"],
-            "status_highest": None,
-            "status_label": None,
-            "milestones": [],
-            "source": next(
-                (chart["url"] for chart in charts if key in {e["id"] for e in chart["entries"]}),
-                CHART_URL,
-            ),
-        }
-    for event in featured_events:
-        song = songs.setdefault(
-            event["song_id"],
-            {
-                "id": event["song_id"],
-                "title": event["title"],
-                "artist": event["artist"],
-                "dates": [chart["date"] for chart in charts],
-                "ranks": [None] * len(charts),
-                "points": [None] * len(charts),
-                "latest_rank": None,
-                "peak": None,
-                "first_date": None,
-                "last_date": None,
-                "weeks_on_chart": None,
-                "points_max": None,
-                "points_available_weeks": 0,
-                "has_history": False,
-                "status_highest": None,
-                "status_label": None,
-                "milestones": [],
-                "source": SPECIAL_URL,
-            },
-        )
-        song["milestones"].append(event)
-        if event.get("status_highest"):
-            song["status_highest"] = event["status_highest"]
-            song["status_label"] = f"{event['status_highest']}億"
-    for song in songs.values():
-        song["milestones"].sort(key=lambda item: (item["threshold"], item["date"]))
-        song["badges"] = []
-        if song["latest_rank"] and song["latest_rank"] <= 10:
-            song["badges"].append("top10")
-        if song["latest_rank"] and song["weeks_on_chart"] == 1:
-            song["badges"].append("new_entry")
-        if song["points_available_weeks"] >= 4:
-            song["badges"].append("points_trace")
-
-    songs_payload = {
-        "schema": 1,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-        "songs": songs,
-    }
-    (DATA / "songs.json").write_text(
-        json.dumps(songs_payload, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    write_json("milestones.json", milestones_payload)
 
     print(
-        f"wrote chart.json, milestones.json, songs.json — "
-        f"{len(songs)} songs, {len(statuses)} milestone statuses"
+        f"done: {len(song_records)} songs, {len(statuses)} statuses, "
+        f"{len(all_events)} events "
+        f"({milestones_payload['summary']['events_with_weeks']} with weeks)"
     )
 
 

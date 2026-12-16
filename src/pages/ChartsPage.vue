@@ -4,7 +4,7 @@ import SongCover from '@/components/SongCover.vue'
 import RankSparkline from '@/components/RankSparkline.vue'
 import DeltaBadge from '@/components/DeltaBadge.vue'
 import { chart } from '@/lib/data'
-import { formatDate, formatNumber } from '@/lib/format'
+import { formatDate, formatNumber, isoWeekNumber } from '@/lib/format'
 
 type Filter = 'all' | 'points' | 'new'
 
@@ -21,13 +21,15 @@ const filtered = computed(() => {
   })
 })
 
-const filters: Array<{ value: Filter; label: string }> = [
-  { value: 'all', label: '全部 100' },
-  { value: 'points', label: '有点数 50' },
-  { value: 'new', label: '新进 17' },
-]
+const filters = computed<Array<{ value: Filter; label: string }>>(() => [
+  { value: 'all', label: `全部 ${chart.coverage.entries}` },
+  { value: 'points', label: `有点数 ${chart.coverage.points_published}` },
+  { value: 'new', label: `新进 ${chart.summary.new}` },
+])
 
 const pointsPercent = computed(() => chart.coverage.points_ratio * 100)
+
+const weekNumber = computed(() => isoWeekNumber(chart.date))
 
 onMounted(() => {
   document.title = `Hot 100 · ${chart.date} · J-Chart Atlas`
@@ -63,12 +65,13 @@ onMounted(() => {
           <aside class="chart-date-card panel">
             <span class="eyebrow">PUBLISHED</span>
             <strong class="date-big">{{ formatDate(chart.date) }}</strong>
-            <span class="date-sub">第 50 周 · 集计周 · Billboard JAPAN</span>
+            <span class="date-sub">第 {{ weekNumber }} 周 · 集计周 · Billboard JAPAN</span>
             <div class="date-rule"></div>
             <div class="date-meta">
               <span><small>ENTRIES</small>{{ chart.coverage.entries }}</span>
               <span><small>POINTS</small>{{ chart.coverage.points_published }}</span>
               <span><small>NEW</small>{{ chart.summary.new }}</span>
+              <span><small>WEEKS</small>{{ chart.coverage.weeks_in_window }}</span>
             </div>
             <span class="source-stamp">SOURCE / BILLBOARD JAPAN</span>
           </aside>
@@ -181,7 +184,7 @@ onMounted(() => {
               <span>WEEKS</span>
               <span class="align-right">POINTS</span>
               <span class="align-right">MOVE</span>
-              <span>8W TRACE</span>
+              <span>{{ chart.coverage.weeks_in_window }}W TRACE</span>
             </div>
             <RouterLink
               v-for="entry in filtered"
@@ -226,8 +229,10 @@ onMounted(() => {
         <div class="table-note">
           <span>注：</span>
           <p>
-            本页是 2026-12-09 公开周的静态种子数据。名次来自官方 Hot 100 页面；点数仅取前 50 名公开值，
-            未公开处保留 <code>null</code>，不插值、不补零。完整全量管线与周更流程见
+            本页是 {{ chart.date }} 公开周的静态数据；右侧 {{ chart.coverage.weeks_in_window }}W TRACE
+            覆盖 {{ chart.coverage.window_from }} → {{ chart.coverage.window_to }} 共
+            {{ chart.coverage.weeks_in_window }} 个公开周。名次来自官方 Hot 100 页面；点数仅取前 50 名公开值，
+            未公开处保留 <code>null</code>，不插值、不补零。完整口径与周更流程见
             <RouterLink to="/methodology">方法页</RouterLink>。
           </p>
         </div>
@@ -302,8 +307,8 @@ onMounted(() => {
 
 .date-meta {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
 }
 
 .date-meta span {
@@ -312,7 +317,7 @@ onMounted(() => {
   gap: 4px;
   color: var(--chrome-100);
   font-family: var(--font-mono);
-  font-size: 24px;
+  font-size: clamp(20px, 2vw, 24px);
   line-height: 1;
 }
 

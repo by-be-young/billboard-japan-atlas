@@ -22,7 +22,7 @@ onMounted(() => {
         <span class="cold-text">没有数据。</span>
       </h1>
       <p class="section-lede">
-        你访问的页面不在当前图谱里。可能链接有误，也可能它还没有被收进这版种子数据。
+        你访问的页面不在当前图谱里。可能链接有误，也可能它还没有被收进这版数据快照。
       </p>
       <div class="hero-actions">
         <RouterLink to="/" class="btn btn-primary">回到首页</RouterLink>
