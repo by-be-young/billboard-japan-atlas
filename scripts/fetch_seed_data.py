@@ -1179,6 +1179,38 @@ def main() -> None:
         entry["points_available_weeks"] = record["points_available_weeks"]
         entry["weeks_in_window"] = record["weeks_in_window"]
 
+    # compact archive: every week's 100 positions, official fields only.
+    # row = [songIndex, rank, points|null, previous_rank|null, is_new(0/1), weeks_on_chart|null]
+    archive_song_ids: list[str] = []
+    archive_song_index: dict[str, int] = {}
+    archive_weeks: list[list[list[int | None]]] = []
+    for week_chart in charts:
+        rows: list[list[int | None]] = []
+        for entry in sorted(week_chart["entries"], key=lambda item: item["rank"]):
+            song_idx = archive_song_index.get(entry["id"])
+            if song_idx is None:
+                song_idx = len(archive_song_ids)
+                archive_song_index[entry["id"]] = song_idx
+                archive_song_ids.append(entry["id"])
+            rows.append(
+                [
+                    song_idx,
+                    entry["rank"],
+                    entry["points"],
+                    entry["previous_rank"],
+                    1 if entry["is_new"] else 0,
+                    entry["weeks_on_chart"],
+                ]
+            )
+        if len(rows) != 100:
+            raise ValueError(f"archive week {week_chart['date']} has {len(rows)} rows")
+        archive_weeks.append(rows)
+    archive = {
+        "dates": window_dates,
+        "song_ids": archive_song_ids,
+        "weeks": archive_weeks,
+    }
+
     chart_payload = {
         "schema": 2,
         "chart": "hot100",
@@ -1204,6 +1236,7 @@ def main() -> None:
             "turnover": round(new_count / 100, 3),
         },
         "weekly": weekly_pulse,
+        "archive": archive,
         "entries": latest["entries"],
     }
     print("5/5 writing JSON")

@@ -1,19 +1,52 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import SongCover from '@/components/SongCover.vue'
 import RankSparkline from '@/components/RankSparkline.vue'
 import DeltaBadge from '@/components/DeltaBadge.vue'
 import { chart } from '@/lib/data'
+import {
+  latestWeekIndex,
+  maxNewEntries,
+  monthSegments,
+  weekCharts,
+  type WeekChart,
+} from '@/lib/archive'
 import { formatDate, formatNumber, isoWeekNumber } from '@/lib/format'
 
 type Filter = 'all' | 'points' | 'new'
 
-const query = ref('')
+const route = useRoute()
+const router = useRouter()
+
+function indexFromQuery(raw: unknown): number {
+  if (typeof raw !== 'string') return latestWeekIndex
+  const found = weekCharts.findIndex((item) => item.date === raw)
+  return found >= 0 ? found : latestWeekIndex
+}
+
+/** Local source of truth so the UI switches weeks synchronously; URL hash mirrors it. */
+const selectedIndex = ref(indexFromQuery(route.query.week))
+
+watch(
+  () => route.query.week,
+  (raw) => {
+    const target = indexFromQuery(raw)
+    if (target !== selectedIndex.value) selectedIndex.value = target
+  },
+)
+
+const weekIndex = computed(() => selectedIndex.value)
+const week = computed<WeekChart>(() => weekCharts[weekIndex.value] ?? weekCharts[latestWeekIndex]!)
+const isLatest = computed(() => weekIndex.value === latestWeekIndex)
+const weekNumber = computed(() => isoWeekNumber(week.value.date))
+
+const keyword = ref('')
 const filter = ref<Filter>('all')
 
 const filtered = computed(() => {
-  const q = query.value.normalize('NFKC').toLowerCase().trim()
-  return chart.entries.filter((entry) => {
+  const q = keyword.value.normalize('NFKC').toLowerCase().trim()
+  return week.value.entries.filter((entry) => {
     if (filter.value === 'points' && entry.points === null) return false
     if (filter.value === 'new' && !entry.is_new) return false
     if (!q) return true
@@ -21,18 +54,88 @@ const filtered = computed(() => {
   })
 })
 
-const filters = computed<Array<{ value: Filter; label: string }>>(() => [
-  { value: 'all', label: `全部 ${chart.coverage.entries}` },
-  { value: 'points', label: `有点数 ${chart.coverage.points_published}` },
-  { value: 'new', label: `新进 ${chart.summary.new}` },
-])
+const filters = computed<Array<{ value: Filter; label: string }>>(() => {
+  const active = week.value
+  return [
+    { value: 'all', label: `全部 ${active.entries.length}` },
+    { value: 'points', label: `有点数 ${active.points_published}` },
+    { value: 'new', label: `新进 ${active.summary.new ?? 0}` },
+  ]
+})
 
-const pointsPercent = computed(() => chart.coverage.points_ratio * 100)
+const pointsPercent = computed(() => week.value.points_published)
 
-const weekNumber = computed(() => isoWeekNumber(chart.date))
+/** Official archive page URL for the selected week (selector params = chart Wednesday + 5 days). */
+const sourceUrl = computed(() => {
+  if (isLatest.value) return chart.source
+  const [year, month, day] = week.value.date.split('-').map(Number)
+  const monday = new Date(Date.UTC(year ?? 2025, (month ?? 1) - 1, (day ?? 1) + 5))
+  return `${chart.source_root}&year=${monday.getUTCFullYear()}&month=${monday.getUTCMonth() + 1}&day=${monday.getUTCDate()}`
+})
+
+function selectWeek(index: number) {
+  const clamped = Math.min(latestWeekIndex, Math.max(0, index))
+  selectedIndex.value = clamped
+  const nextQuery = { ...route.query }
+  if (clamped === latestWeekIndex) delete nextQuery.week
+  else nextQuery.week = weekCharts[clamped]?.date
+  void router.replace({ path: '/charts', query: nextQuery })
+}
+
+function stepWeek(delta: number) {
+  selectWeek(weekIndex.value + delta)
+}
+
+function tickHeight(item: WeekChart): number {
+  if (item.summary.new === null || !maxNewEntries) return 14
+  return Math.round(22 + (item.new_count / maxNewEntries) * 78)
+}
+
+// ---- rail auto-centering -------------------------------------------------
+const railScroll = ref<HTMLElement | null>(null)
+const tickRefs: Array<HTMLButtonElement | null> = []
+
+function registerTick(el: unknown, index: number) {
+  tickRefs[index] = el instanceof HTMLButtonElement ? el : null
+}
+
+function centerTick(index: number, smooth = true) {
+  requestAnimationFrame(() => {
+    const box = railScroll.value
+    const el = tickRefs[index]
+    if (!box || !el) return
+    const left = el.offsetLeft - box.clientWidth / 2 + el.offsetWidth / 2
+    box.scrollTo({ left: Math.max(0, left), behavior: smooth ? 'smooth' : 'auto' })
+  })
+}
+
+watch(weekIndex, (index) => centerTick(index))
+
+// ---- keyboard: ← / → switch weeks ---------------------------------------
+function onKeydown(event: KeyboardEvent) {
+  if (event.metaKey || event.ctrlKey || event.altKey) return
+  const target = event.target as HTMLElement | null
+  if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return
+  if (event.key === 'ArrowLeft') {
+    event.preventDefault()
+    stepWeek(-1)
+  } else if (event.key === 'ArrowRight') {
+    event.preventDefault()
+    stepWeek(1)
+  }
+}
 
 onMounted(() => {
-  document.title = `Hot 100 · ${chart.date} · J-Chart Atlas`
+  window.addEventListener('keydown', onKeydown)
+  centerTick(weekIndex.value, false)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+})
+
+watchEffect(() => {
+  document.title = `Hot 100 · ${week.value.date} · J-Chart Atlas`
 })
 </script>
 
@@ -44,8 +147,8 @@ onMounted(() => {
           <div class="chart-hero-copy">
             <span class="eyebrow is-hot">WEEKLY CHART / JAPAN HOT 100</span>
             <h1 class="display-lg">
-              本周<span class="hot-text">100</span><br />
-              个位置。
+              <template v-if="isLatest">本周<span class="hot-text">100</span><br />个位置。</template>
+              <template v-else>第 {{ weekNumber }} 周<br /><span class="hot-text">100</span> 个位置。</template>
             </h1>
             <p class="section-lede">
               100 首歌进入榜单，只有前 50 名公开综合点数。名次是完整的，点数是局部的；
@@ -53,7 +156,7 @@ onMounted(() => {
             </p>
             <div class="hero-actions">
               <RouterLink to="/methodology" class="btn btn-ghost">为什么只有 50 组点数</RouterLink>
-              <a :href="chart.source" target="_blank" rel="noreferrer" class="link-arrow">
+              <a :href="sourceUrl" target="_blank" rel="noreferrer" class="link-arrow">
                 官方原始页
                 <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
                   <path d="M5 12h13M13 6l6 6-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
@@ -63,45 +166,114 @@ onMounted(() => {
           </div>
 
           <aside class="chart-date-card panel">
-            <span class="eyebrow">PUBLISHED</span>
-            <strong class="date-big">{{ formatDate(chart.date) }}</strong>
-            <span class="date-sub">第 {{ weekNumber }} 周 · 集计周 · Billboard JAPAN</span>
+            <div class="date-card-top">
+              <span class="eyebrow">{{ isLatest ? 'PUBLISHED' : 'ARCHIVE WEEK' }}</span>
+              <div class="week-nav">
+                <button
+                  type="button"
+                  class="week-step"
+                  :disabled="weekIndex === 0"
+                  aria-label="上一周"
+                  @click="stepWeek(-1)"
+                >
+                  ←
+                </button>
+                <button
+                  type="button"
+                  class="week-step"
+                  :disabled="isLatest"
+                  aria-label="下一周"
+                  @click="stepWeek(1)"
+                >
+                  →
+                </button>
+              </div>
+            </div>
+            <strong :key="week.date" class="date-big">{{ formatDate(week.date) }}</strong>
+            <div class="date-sub-row">
+              <span class="date-sub">第 {{ weekNumber }} 周 · 集计周 · Billboard JAPAN</span>
+              <button v-if="!isLatest" type="button" class="latest-reset" @click="selectWeek(latestWeekIndex)">
+                回到最新 ↩
+              </button>
+            </div>
             <div class="date-rule"></div>
             <div class="date-meta">
-              <span><small>ENTRIES</small>{{ chart.coverage.entries }}</span>
-              <span><small>POINTS</small>{{ chart.coverage.points_published }}</span>
-              <span><small>NEW</small>{{ chart.summary.new }}</span>
-              <span><small>WEEKS</small>{{ chart.coverage.weeks_in_window }}</span>
+              <span><small>ENTRIES</small>{{ week.entries.length }}</span>
+              <span><small>POINTS</small>{{ week.points_published }}</span>
+              <span><small>NEW</small>{{ week.summary.new ?? '—' }}</span>
+              <span><small>WEEKS</small>{{ weekCharts.length }}</span>
             </div>
             <span class="source-stamp">SOURCE / BILLBOARD JAPAN</span>
           </aside>
         </div>
 
-        <div class="chart-summary">
+        <div :key="week.date" class="chart-summary">
           <div class="summary-item">
             <span>NEW ENTRIES</span>
-            <strong>{{ chart.summary.new }}</strong>
+            <strong>{{ week.summary.new ?? '—' }}</strong>
             <small>首新进</small>
           </div>
           <div class="summary-item">
             <span>EXITS</span>
-            <strong>{{ chart.summary.exits }}</strong>
+            <strong>{{ week.summary.exits ?? '—' }}</strong>
             <small>首离开</small>
           </div>
           <div class="summary-item">
             <span>TOP 10 RETENTION</span>
-            <strong>{{ chart.summary.top10_retention }}<small>/10</small></strong>
+            <strong v-if="week.summary.top10_retention !== null">
+              {{ week.summary.top10_retention }}<small>/10</small>
+            </strong>
+            <strong v-else>—</strong>
             <small>席留存</small>
           </div>
           <div class="summary-item">
             <span>POINTS COVERAGE</span>
-            <strong>{{ chart.coverage.points_published }}<small>/100</small></strong>
+            <strong>{{ week.points_published }}<small>/100</small></strong>
             <small>组公开</small>
           </div>
           <div class="coverage-bar">
             <span>0</span>
             <div><i :style="{ width: `${pointsPercent}%` }"></i></div>
             <span>100</span>
+          </div>
+        </div>
+
+        <div class="week-rail panel-flat">
+          <div class="rail-head">
+            <span class="eyebrow">WEEK ARCHIVE / {{ weekCharts.length }} WEEKS</span>
+            <span class="rail-count"><b>{{ week.date }}</b> · {{ weekIndex + 1 }} / {{ weekCharts.length }}</span>
+          </div>
+          <div ref="railScroll" class="rail-scroll">
+            <div class="rail-inner">
+              <div class="rail-ticks">
+                <button
+                  v-for="(item, i) in weekCharts"
+                  :key="item.date"
+                  :ref="(el) => registerTick(el, i)"
+                  type="button"
+                  class="rail-tick"
+                  :class="{ active: i === weekIndex, empty: item.summary.new === null, latest: i === latestWeekIndex }"
+                  :style="{ height: `${tickHeight(item)}%` }"
+                  :title="`${item.date} · 新进 ${item.summary.new ?? '—'} · 离开 ${item.summary.exits ?? '—'}`"
+                  :aria-label="`切换到 ${item.date}`"
+                  :aria-pressed="i === weekIndex"
+                  @click="selectWeek(i)"
+                ></button>
+              </div>
+              <div class="rail-months">
+                <span
+                  v-for="segment in monthSegments"
+                  :key="segment.label"
+                  :style="{ flexGrow: segment.span, flexBasis: 0 }"
+                >
+                  {{ segment.visible ? segment.label : '' }}
+                </span>
+              </div>
+            </div>
+          </div>
+          <div class="rail-foot">
+            <span>柱高 = 当周新进曲数 · 青色标记 = 最新周</span>
+            <span class="rail-hint">← → 键盘切换 · 点任意柱跳到该周</span>
           </div>
         </div>
       </div>
@@ -113,16 +285,16 @@ onMounted(() => {
           <div class="skyline-head">
             <div>
               <span class="eyebrow">RANK SKYLINE</span>
-              <h2>100 个位置的形状</h2>
+              <h2>{{ week.date }} · 100 个位置的形状</h2>
             </div>
             <div class="skyline-legend">
               <span><i class="is-points"></i> 点数公开</span>
               <span><i class="is-hidden"></i> 点数未公开</span>
             </div>
           </div>
-          <div class="skyline-bars" role="img" aria-label="本周 Hot 100 名次结构">
+          <div :key="week.date" class="skyline-bars" role="img" :aria-label="`${week.date} Hot 100 名次结构`">
             <RouterLink
-              v-for="entry in chart.entries"
+              v-for="entry in week.entries"
               :key="entry.id"
               :to="`/songs/${entry.id}`"
               class="skyline-bar"
@@ -153,7 +325,7 @@ onMounted(() => {
                 <circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.5" />
                 <path d="m16 16 4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
               </svg>
-              <input v-model="query" type="search" placeholder="筛选曲名 / 歌手" />
+              <input v-model="keyword" type="search" placeholder="筛选曲名 / 歌手" />
             </label>
             <div class="filter-group">
               <button
@@ -171,12 +343,12 @@ onMounted(() => {
         </div>
 
         <div class="table-meta">
-          <span>SHOWING {{ filtered.length }} / {{ chart.coverage.entries }}</span>
+          <span>{{ week.date }} · SHOWING {{ filtered.length }} / {{ week.entries.length }}</span>
           <span>51–100 名点数未公开 · 显示 —</span>
         </div>
 
         <div class="rank-table-wrap panel-flat">
-          <div class="rank-table">
+          <div :key="week.date" class="rank-table">
             <div class="rank-head">
               <span>RANK</span>
               <span></span>
@@ -229,10 +401,12 @@ onMounted(() => {
         <div class="table-note">
           <span>注：</span>
           <p>
-            本页是 {{ chart.date }} 公开周的静态数据；右侧 {{ chart.coverage.weeks_in_window }}W TRACE
+            本页显示 {{ week.date }}（窗口第 {{ weekIndex + 1 }} / {{ weekCharts.length }} 周）的
+            Hot 100。可用上方时间轨道、左右按钮或键盘 ← → 切换到窗口内任意一周；周号按 ISO-8601 计算。
+            WKS 为官方累计在榜周数；名次、上期排位与 NEW 标记均取自官方该周页面。点数仅取前 50 名公开值，
+            未公开处保留 <code>null</code>，不插值、不补零。右侧 {{ chart.coverage.weeks_in_window }}W TRACE
             覆盖 {{ chart.coverage.window_from }} → {{ chart.coverage.window_to }} 共
-            {{ chart.coverage.weeks_in_window }} 个公开周。名次来自官方 Hot 100 页面；点数仅取前 50 名公开值，
-            未公开处保留 <code>null</code>，不插值、不补零。完整口径与周更流程见
+            {{ chart.coverage.weeks_in_window }} 个公开周。完整口径与周更流程见
             <RouterLink to="/methodology">方法页</RouterLink>。
           </p>
         </div>
@@ -278,8 +452,50 @@ onMounted(() => {
   padding: 26px 26px 22px;
 }
 
-.chart-date-card .eyebrow {
-  margin-bottom: 20px;
+.chart-date-card .date-card-top .eyebrow {
+  margin-bottom: 0;
+}
+
+.date-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.week-nav {
+  display: flex;
+  gap: 6px;
+}
+
+.week-step {
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: rgba(232, 236, 244, 0.03);
+  color: var(--chrome-200);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background var(--motion-fast),
+    color var(--motion-fast),
+    border-color var(--motion-fast),
+    opacity var(--motion-fast);
+}
+
+.week-step:hover:not(:disabled) {
+  border-color: rgba(232, 236, 244, 0.32);
+  background: rgba(232, 236, 244, 0.1);
+  color: var(--chrome-100);
+}
+
+.week-step:disabled {
+  opacity: 0.28;
+  cursor: default;
 }
 
 .date-big {
@@ -290,13 +506,38 @@ onMounted(() => {
   font-weight: 500;
   letter-spacing: -0.07em;
   line-height: 1;
+  animation: dateIn 0.32s var(--ease-out, ease) both;
+}
+
+.date-sub-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
 }
 
 .date-sub {
   display: block;
-  margin-top: 8px;
   color: var(--chrome-500);
   font-size: 10px;
+}
+
+.latest-reset {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--magenta-soft);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: color var(--motion-fast);
+}
+
+.latest-reset:hover {
+  color: var(--chrome-100);
 }
 
 .date-rule {
@@ -344,6 +585,7 @@ onMounted(() => {
   margin-top: clamp(44px, 6vw, 80px);
   padding-top: 22px;
   border-top: 1px solid var(--line);
+  animation: fadeIn 0.35s ease both;
 }
 
 .summary-item {
@@ -402,6 +644,125 @@ onMounted(() => {
   height: 100%;
   background: linear-gradient(90deg, var(--cyan), var(--magenta));
   box-shadow: 0 0 12px rgba(255, 45, 111, 0.4);
+  transition: width 0.4s ease;
+}
+
+/* ---- week archive rail ------------------------------------------------ */
+.week-rail {
+  margin-top: clamp(26px, 3vw, 38px);
+  padding: 16px 22px 12px;
+  animation: fadeIn 0.4s ease both;
+}
+
+.rail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 10px;
+}
+
+.rail-count {
+  color: var(--chrome-500);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+}
+
+.rail-count b {
+  color: var(--chrome-100);
+  font-weight: 500;
+}
+
+.rail-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(232, 236, 244, 0.22) transparent;
+}
+
+.rail-scroll::-webkit-scrollbar {
+  height: 4px;
+}
+
+.rail-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(232, 236, 244, 0.22);
+}
+
+.rail-inner {
+  position: relative;
+  min-width: 760px;
+}
+
+.rail-ticks {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 54px;
+  padding: 0 1px;
+  border-bottom: 1px solid rgba(232, 236, 244, 0.12);
+}
+
+.rail-tick {
+  flex: 1 1 0;
+  min-width: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px 2px 0 0;
+  background: #262c3a;
+  cursor: pointer;
+  transition:
+    background var(--motion-fast),
+    transform var(--motion-fast),
+    box-shadow var(--motion-fast);
+}
+
+.rail-tick:hover {
+  background: var(--cyan-soft);
+  transform: scaleY(1.06);
+  transform-origin: bottom;
+}
+
+.rail-tick.empty {
+  background: #1a1f2b;
+}
+
+.rail-tick.latest:not(.active) {
+  background: rgba(53, 230, 255, 0.6);
+}
+
+.rail-tick.active {
+  background: linear-gradient(180deg, var(--magenta), rgba(255, 45, 111, 0.35));
+  box-shadow: 0 0 14px rgba(255, 45, 111, 0.45);
+}
+
+.rail-months {
+  display: flex;
+  margin-top: 6px;
+  overflow: hidden;
+  color: var(--chrome-600);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.rail-months span {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.rail-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+  color: var(--chrome-600);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.06em;
 }
 
 .skyline {
@@ -461,6 +822,7 @@ onMounted(() => {
   height: 132px;
   padding: 0 2px;
   border-bottom: 1px solid rgba(232, 236, 244, 0.12);
+  animation: skylineIn 0.42s var(--ease-out, ease) both;
 }
 
 .skyline-bar {
@@ -598,7 +960,13 @@ onMounted(() => {
 }
 
 .rank-table-wrap {
-  overflow: hidden;
+  /* `clip` keeps the rounded corners without creating a scroll container,
+     so the sticky column header sticks to the viewport instead of shifting. */
+  overflow: clip;
+}
+
+.rank-table {
+  animation: fadeIn 0.36s ease both;
 }
 
 .rank-head,
@@ -764,6 +1132,38 @@ onMounted(() => {
   color: var(--cyan);
 }
 
+@keyframes dateIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes skylineIn {
+  from {
+    opacity: 0.3;
+    transform: scaleY(0.9);
+    transform-origin: bottom;
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @media (max-width: 1100px) {
   .chart-hero-grid {
     grid-template-columns: 1fr;
@@ -806,6 +1206,10 @@ onMounted(() => {
   .rank-head {
     top: 72px;
   }
+
+  .rail-hint {
+    display: none;
+  }
 }
 
 @media (max-width: 620px) {
@@ -816,6 +1220,16 @@ onMounted(() => {
 
   .date-meta span {
     font-size: 20px;
+  }
+
+  .week-rail {
+    padding: 14px 14px 10px;
+  }
+
+  .rail-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
   }
 
   .skyline-bars {
@@ -870,6 +1284,21 @@ onMounted(() => {
 
   .rank-song strong {
     font-size: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .date-big,
+  .chart-summary,
+  .week-rail,
+  .skyline-bars,
+  .rank-table {
+    animation: none;
+  }
+
+  .rail-tick,
+  .coverage-bar i {
+    transition: none;
   }
 }
 </style>

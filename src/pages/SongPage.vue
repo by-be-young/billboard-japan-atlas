@@ -254,7 +254,19 @@ onMounted(() => {
               <template v-if="hasHistory">
                 <div><dt>窗口内首次在榜</dt><dd>{{ formatDate(song?.first_date) }}</dd></div>
                 <div><dt>窗口内最近在榜</dt><dd>{{ formatDate(song?.last_date) }}</dd></div>
-                <div><dt>峰值周</dt><dd>{{ formatDate(song?.peak_date) }}</dd></div>
+                <div>
+                  <dt>峰值周</dt>
+                  <dd>
+                    {{ formatDate(song?.peak_date) }}
+                    <RouterLink
+                      v-if="song?.peak_date"
+                      class="fact-week-link"
+                      :to="{ path: '/charts', query: { week: song.peak_date } }"
+                    >
+                      看该周榜 →
+                    </RouterLink>
+                  </dd>
+                </div>
                 <div><dt>窗口内在榜</dt><dd>{{ song?.weeks_in_window }} 周</dd></div>
                 <div><dt>官方 chart-in（最近在榜）</dt><dd>{{ song?.weeks_on_chart ?? '—' }}</dd></div>
                 <div><dt>最长连续在榜</dt><dd>{{ song?.longest_run }} 周</dd></div>
@@ -1338,5 +1350,19 @@ onMounted(() => {
     flex-direction: column;
     align-items: stretch;
   }
+}
+
+.fact-week-link {
+  margin-left: 8px;
+  color: var(--cyan);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  transition: color var(--motion-fast);
+}
+
+.fact-week-link:hover {
+  color: var(--chrome-100);
 }
 </style>

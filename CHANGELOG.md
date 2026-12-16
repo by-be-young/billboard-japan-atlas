@@ -2,6 +2,33 @@
 
 本项目从设计阶段开始记录。格式参考 Keep a Changelog，版本遵循 SemVer。
 
+## [0.5.0] - 2026-12-16
+
+### Added
+
+- **Hot 100 周榜页支持窗口内全部 102 周切换**：点击时间轨道（102 根柱，柱高 = 当周新进曲数）、← / → 按钮、键盘 `←` / `→`；URL 深链 `#/charts?week=YYYY-MM-DD`（最新周保持 `#/charts`），浏览器前进后退可用；移动端轨道横向滚动并自动居中选中周。
+- `chart.json` 新增 `archive` 字段（schema 2 向后兼容）：102 周 × 100 行的官方逐周字段 `[songIndex, rank, points, previous_rank, is_new, weeks_on_chart]`；管线新增每周 100 行硬校验。`chart.json` 83 KB → 327,770 B（gzip 91,392 B），主 chunk gzip 284 → 364 kB。
+- 新模块 `src/lib/archive.ts`：展开 `weekCharts`（官方脉冲 summary、points_published、new_count）与轨道月份分段 `monthSegments`。
+- 周榜页随周联动：Hero 标题（最新「本周 100 个位置。」/ 归档「第 N 周 100 个位置。」）、日期卡片（PUBLISHED / ARCHIVE WEEK、ISO 周号、ENTRIES / POINTS / NEW / WEEKS、「回到最新 ↩」）、摘要条、Rank Skyline、完整周榜 100 行、筛选项计数、官方原始页历史链接、`document.title`；切换动画与 `prefers-reduced-motion` 降级。
+- 单曲页 FACTS「峰值周」新增「看该周榜 →」，直达该单曲峰值周的周榜归档。
+- 文档 17：周榜归档与交互增强；`.preview/smoke_v05.mjs`（32 项，桌面 + 移动）。
+
+### Changed
+
+- 周榜每行 WKS / MOVE / NEW 从「仅最新周」变为**全部 102 周均为官方页面原始字段**（累计在榜周数、上期排位、官方 NEW 徽标）；放弃此前用 `songs.json` trace 差集反推的方案——实测 4 个周因标题转写差异（如 `Hachik? / 藤井風`）与官方 NEW 矛盾。
+- 周切换状态改为本地 `selectedIndex` 同步驱动界面、`router.replace` 镜像到 URL，修复首版经路由 query 往返导致的 200–300 ms DOM 更新延迟。
+
+### Fixed
+
+- 修复周榜长表粘性表头错位：`.rank-table-wrap` 由 `overflow: hidden` 改为 `overflow: clip`，表头不再下移 84px 压在首行上，滚动中段稳定吸附在 `top: 84px`。
+- 版本号统一为 `0.5.0`（package.json、页脚）。
+
+### Known limitations
+
+- 归档仅覆盖 2025-01-01 → 2026-12-09 窗口；更早历史周未回溯。
+- 主 chunk 升至 1,957.61 kB（gzip 364.24 kB）；后续应把数据 JSON 改为运行时按需加载。
+- 第 1 周（2025-01-01）无上一周脉冲，EXITS / TOP 10 RETENTION 显示 `—`，NEW 取官方 is_new 计数。
+
 ## [0.4.0] - 2026-12-16
 
 ### Added

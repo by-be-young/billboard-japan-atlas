@@ -34,6 +34,23 @@ export interface WeeklyPulse {
   turnover: number
 }
 
+/** [songIndex, rank, points|null, previous_rank|null, is_new(0/1), weeks_on_chart|null] */
+export type ArchiveRow = [
+  number,
+  number,
+  number | null,
+  number | null,
+  number,
+  number | null,
+]
+
+/** Compact official per-week archive for every week in the window (oldest → newest). */
+export interface ChartArchive {
+  dates: string[]
+  song_ids: string[]
+  weeks: ArchiveRow[][]
+}
+
 export interface ChartData {
   schema: number
   chart: string
@@ -59,6 +76,7 @@ export interface ChartData {
     turnover: number
   }
   weekly: WeeklyPulse[]
+  archive: ChartArchive
   entries: ChartEntry[]
 }
 
