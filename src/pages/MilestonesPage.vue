@@ -6,19 +6,21 @@ import MilestoneLadderScene from '@/components/MilestoneLadderScene.vue'
 import MilestoneLadderList from '@/components/MilestoneLadderList.vue'
 import { milestones, regimeMeta } from '@/lib/data'
 import { formatDate, formatNumber } from '@/lib/format'
-import type { FeaturedMilestone, MilestoneEvent } from '@/lib/types'
+import type { MilestoneEvent, ResolvedMilestone } from '@/lib/types'
 
 type ThresholdFilter = 'all' | '1' | '2' | '3plus'
 type RegimeId = 'S1' | 'S2' | 'S3'
 type BasisFilter = 'all' | 'official' | 'computed' | 'unresolved'
+type LadderBasisFilter = 'all' | 'official' | 'stated' | 'computed'
 type RegimeFilter = 'all' | RegimeId
 
 const router = useRouter()
 const thresholdFilter = ref<ThresholdFilter>('all')
-const selected = ref<FeaturedMilestone | null>(
+const ladderBasis = ref<LadderBasisFilter>('all')
+const selected = ref<ResolvedMilestone | null>(
   milestones.featured.find((event) => event.title === 'アイドル') ?? milestones.featured[0] ?? null,
 )
-const hovered = ref<FeaturedMilestone | null>(null)
+const hovered = ref<ResolvedMilestone | null>(null)
 const statusQuery = ref('')
 const statusThreshold = ref('all')
 const statusPage = ref(1)
@@ -45,8 +47,32 @@ const basisFilters: Array<{ value: BasisFilter; label: string }> = [
   { value: 'unresolved', label: '无周数' },
 ]
 
+/** Every dated event whose weeks-to-milestone resolved: official-stated, official chart-in, or computed chart-in. */
+const resolvedEvents = computed(() =>
+  milestones.events.filter(
+    (event): event is ResolvedMilestone =>
+      event.weeks !== null && event.basis !== null && event.family !== null,
+  ),
+)
+
+const basisCounts = computed(() => {
+  const stated = resolvedEvents.value.filter((event) => event.basis === 'official_stated').length
+  const computedCount = resolvedEvents.value.filter((event) => event.basis === 'computed_chart').length
+  return { stated, official: resolvedEvents.value.length - computedCount, computed: computedCount }
+})
+
+const ladderBasisFilters = computed<Array<{ value: LadderBasisFilter; label: string }>>(() => [
+  { value: 'all', label: `全部 ${resolvedEvents.value.length}` },
+  { value: 'official', label: `官方证据 ${basisCounts.value.official}` },
+  { value: 'stated', label: `官方明示 ${basisCounts.value.stated}` },
+  { value: 'computed', label: `在榜推算 ${basisCounts.value.computed}` },
+])
+
 const visibleEvents = computed(() =>
-  milestones.featured.filter((event) => {
+  resolvedEvents.value.filter((event) => {
+    if (ladderBasis.value === 'stated' && event.basis !== 'official_stated') return false
+    if (ladderBasis.value === 'official' && event.basis === 'computed_chart') return false
+    if (ladderBasis.value === 'computed' && event.basis !== 'computed_chart') return false
     if (thresholdFilter.value === 'all') return true
     if (thresholdFilter.value === '3plus') return event.threshold >= 3
     return event.threshold === Number(thresholdFilter.value)
@@ -174,7 +200,7 @@ function barWidth(count: number) {
             <p class="section-lede">
               专题索引记录各曲最高里程碑档位；突破事件库收录带日期的里程碑记录（{{
                 formatNumber(milestones.summary.events)
-              }} 条带日期，其中 {{ formatNumber(milestones.summary.events_with_weeks) }} 条算出周数）。
+              }} 条带日期，其中 {{ formatNumber(milestones.summary.events_with_weeks) }} 条算出周数），全部进入下方三维阶梯与同制度排序。
             </p>
           </div>
           <div class="milestone-hero-stats">
@@ -215,17 +241,31 @@ function barWidth(count: number) {
               <span class="eyebrow">3D LADDER / SPATIAL INDEX</span>
               <h2>周数<span class="cold-text">三维索引</span></h2>
             </div>
-            <div class="scene-filters">
-              <button
-                v-for="item in thresholdFilters"
-                :key="item.value"
-                type="button"
-                class="filter-chip"
-                :class="{ active: thresholdFilter === item.value }"
-                @click="thresholdFilter = item.value"
-              >
-                {{ item.label }}
-              </button>
+            <div class="scene-filter-stack">
+              <div class="scene-filters" aria-label="按周数依据筛选">
+                <button
+                  v-for="item in ladderBasisFilters"
+                  :key="item.value"
+                  type="button"
+                  class="filter-chip"
+                  :class="{ active: ladderBasis === item.value }"
+                  @click="ladderBasis = item.value"
+                >
+                  {{ item.label }}
+                </button>
+              </div>
+              <div class="scene-filters" aria-label="按阈值档位筛选">
+                <button
+                  v-for="item in thresholdFilters"
+                  :key="item.value"
+                  type="button"
+                  class="filter-chip"
+                  :class="{ active: thresholdFilter === item.value }"
+                  @click="thresholdFilter = item.value"
+                >
+                  {{ item.label }}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -240,7 +280,10 @@ function barWidth(count: number) {
               <template v-if="displayEvent">
                 <div class="overlay-top">
                   <span class="overlay-threshold">{{ displayEvent.label }}</span>
-                  <span class="badge">{{ displayEvent.regime }}</span>
+                  <span class="overlay-badges">
+                    <span class="badge" :class="eventBasisTone(displayEvent)">{{ eventBasisText(displayEvent) }}</span>
+                    <span class="badge">{{ displayEvent.regime }}</span>
+                  </span>
                 </div>
                 <h3>{{ displayEvent.title }}</h3>
                 <p class="overlay-artist">{{ displayEvent.artist }}</p>
@@ -248,7 +291,14 @@ function barWidth(count: number) {
                   <strong>{{ displayEvent.weeks }}</strong>
                   <span>週<br /><small>TO MILESTONE</small></span>
                 </div>
-                <p class="overlay-quote">「{{ displayEvent.official_text }}」</p>
+                <p v-if="displayEvent.official_text" class="overlay-quote">「{{ displayEvent.official_text }}」</p>
+                <p v-else class="overlay-quote">
+                  {{
+                    displayEvent.basis === 'official_chart'
+                      ? '突破周官方 Streaming Songs chart-in 周数。'
+                      : '按突破前最近官方在榜周的 chart-in 推算周数。'
+                  }}
+                </p>
                 <div class="overlay-foot">
                   <span>{{ formatDate(displayEvent.date) }}</span>
                   <div class="overlay-links">
@@ -264,13 +314,16 @@ function barWidth(count: number) {
               </template>
               <template v-else>
                 <span class="eyebrow">STEP PREVIEW</span>
-                <p>调整筛选条件后，官方周数样本将在此展示。</p>
+                <p>调整筛选条件后，周数事件将在此展示。</p>
               </template>
             </div>
           </div>
 
           <div class="scene-footnote">
-            <span>3D 空间索引：x 轴为周数、y 轴为阈值、z 轴为年份。</span>
+            <span>
+              3D 空间索引：x 轴为周数、y 轴为阈值、z 轴为年份；当前显示
+              {{ formatNumber(visibleEvents.length) }} / {{ formatNumber(resolvedEvents.length) }} 条。
+            </span>
             <span>S1 / S2 / S3 分属不同统计制度。</span>
           </div>
         </div>
@@ -281,7 +334,7 @@ function barWidth(count: number) {
       <div class="container">
         <SectionHeading
           index="01"
-          eyebrow="OFFICIAL WEEKS / GROUPED BY REGIME"
+          eyebrow="WEEKS TO MILESTONE / GROUPED BY REGIME"
           tone="hot"
         >
           <template #title>
@@ -289,7 +342,7 @@ function barWidth(count: number) {
             <span class="hot-text">周数排序</span>
           </template>
           <template #description>
-            官方文章明确写「チャートインN週目」的样本，按统计 regime 分组，组内按周数升序；S1 / S2 / S3 分别成组。
+            {{ formatNumber(resolvedEvents.length) }} 条已算出周数的突破事件按统计 regime 分组，组内按周数升序；S1 / S2 / S3 分别成组，列表与上方三维阶梯联动（当前 {{ formatNumber(visibleEvents.length) }} 条）。
           </template>
         </SectionHeading>
 
@@ -300,10 +353,10 @@ function barWidth(count: number) {
                 <span class="regime-id">{{ group.id }}</span>
                 <h3>{{ group.meta.label }}</h3>
               </div>
-              <span>{{ group.meta.scope }}</span>
+              <span>{{ group.events.length }} 首 · {{ group.meta.scope }}</span>
             </header>
-            <p class="regime-note">{{ group.meta.note }} 组内按官方明示周数排序。</p>
-            <MilestoneLadderList :events="group.events" />
+            <p class="regime-note">{{ group.meta.note }} 组内按周数升序，周数依据随行标注。</p>
+            <MilestoneLadderList :events="group.events" scrollable />
           </article>
         </div>
       </div>
@@ -628,8 +681,17 @@ function barWidth(count: number) {
   letter-spacing: -0.04em;
 }
 
+.scene-filter-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
 .scene-filters {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 4px;
   padding: 3px;
   border: 1px solid var(--line);
@@ -691,6 +753,18 @@ function barWidth(count: number) {
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.04em;
+}
+
+.overlay-badges {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.overlay-badges .badge {
+  min-height: 18px;
+  padding: 0 6px;
+  font-size: 8px;
 }
 
 .scene-overlay h3 {
@@ -1354,6 +1428,14 @@ button.status-row:hover {
     align-items: flex-start;
     flex-direction: column;
     gap: 14px;
+  }
+
+  .scene-filter-stack {
+    align-items: flex-start;
+  }
+
+  .scene-filters {
+    justify-content: flex-start;
   }
 
   .scene-wrap {

@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type * as ThreeTypes from 'three'
-import type { FeaturedMilestone } from '@/lib/types'
+import type { ResolvedMilestone } from '@/lib/types'
 
-const props = defineProps<{ events: FeaturedMilestone[] }>()
+const props = defineProps<{ events: ResolvedMilestone[] }>()
 const emit = defineEmits<{
-  select: [event: FeaturedMilestone]
-  hover: [event: FeaturedMilestone | null]
+  select: [event: ResolvedMilestone]
+  hover: [event: ResolvedMilestone | null]
 }>()
 
 const container = ref<HTMLElement | null>(null)
@@ -23,6 +23,8 @@ let detach: (() => void) | null = null
 let raycaster: ThreeTypes.Raycaster | null = null
 let pointer: ThreeTypes.Vector2 | null = null
 let glowTexture: ThreeTypes.Texture | null = null
+let lastHoverKey = ''
+let stepMeshes: ThreeTypes.Mesh[] = []
 const pulseSteps: ThreeTypes.Mesh[] = []
 const disposables: Array<{ dispose: () => void }> = []
 
@@ -33,6 +35,12 @@ function colorFor(threshold: number) {
   if (threshold <= 5) return 0xff2d6f
   if (threshold <= 8) return 0xff7a4d
   return 0xffb347
+}
+
+/** Deterministic pseudo-random in [0, 1) used to fan out events sharing (weeks, threshold, year). */
+function hash01(n: number) {
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453
+  return x - Math.floor(x)
 }
 
 function makeGlowTexture(three: typeof import('three')) {
@@ -71,22 +79,25 @@ function rebuild() {
     disposeTree(child)
   }
   pulseSteps.length = 0
+  stepMeshes = []
+  lastHoverKey = ''
   if (!props.events.length) return
 
-  const years = props.events.map((event) => Number(event.date.slice(0, 4)))
+  const events = props.events
+  const years = events.map((event) => Number(event.date.slice(0, 4)))
   const minYear = Math.min(...years)
   const maxYear = Math.max(...years)
-  const maxWeeks = Math.max(...props.events.map((event) => event.weeks), 20)
-  const maxThreshold = Math.max(...props.events.map((event) => event.threshold), 1)
-  const xMin = Math.log2(5)
+  const maxWeeks = Math.max(...events.map((event) => event.weeks), 20)
+  const maxThreshold = Math.max(...events.map((event) => event.threshold), 1)
+  const xMin = Math.log2(2)
   const xMax = Math.log2(maxWeeks + 2)
   const zSpan = Math.max(1, maxYear - minYear)
   const yStep = 0.96
   const maxY = 0.16 + (maxThreshold - 1) * yStep
 
-  const levels = [...new Set(props.events.map((event) => event.threshold))].sort((a, b) => a - b)
+  const levels = [...new Set(events.map((event) => event.threshold))].sort((a, b) => a - b)
+  const ringGeometry = new three.RingGeometry(4.04, 4.07, 120)
   for (const threshold of levels) {
-    const ringGeometry = new three.RingGeometry(4.04, 4.07, 108)
     const ringMaterial = new three.MeshBasicMaterial({
       color: colorFor(threshold),
       transparent: true,
@@ -101,77 +112,87 @@ function rebuild() {
     dataGroup.add(ring)
   }
 
-  props.events.forEach((event, index) => {
-    const x = -3.55 + ((Math.log2(event.weeks + 1) - xMin) / (xMax - xMin)) * 7.1
+  // All 507 resolved events are rendered with shared geometry and one material per colour band,
+  // one merged LineSegments for stems and one Points cloud for glows — keeps draw calls low.
+  const boxGeometry = new three.BoxGeometry(0.36, 0.11, 0.36)
+  const materials = new Map<number, ThreeTypes.MeshStandardMaterial>()
+  const stemPositions = new Float32Array(events.length * 6)
+  const stemColors = new Float32Array(events.length * 6)
+  const glowPositions = new Float32Array(events.length * 3)
+  const glowColors = new Float32Array(events.length * 3)
+  const color = new three.Color()
+
+  events.forEach((event, index) => {
+    const x =
+      -3.55 +
+      ((Math.log2(event.weeks + 1) - xMin) / (xMax - xMin)) * 7.1 +
+      (hash01(index * 2 + 1) - 0.5) * 0.5
     const y = 0.16 + (event.threshold - 1) * yStep
-    const z = -1.4 + ((Number(event.date.slice(0, 4)) - minYear) / zSpan) * 2.8 + (index % 3) * 0.06
-    const color = colorFor(event.threshold)
+    const year = Number(event.date.slice(0, 4))
+    const z =
+      -1.4 +
+      ((year - minYear) / zSpan) * 2.8 +
+      (hash01(index * 2 + 2) - 0.5) * 0.62
+    const hex = colorFor(event.threshold)
+    color.setHex(hex)
 
-    const stemGeometry = new three.BufferGeometry()
-    stemGeometry.setAttribute(
-      'position',
-      new three.BufferAttribute(new Float32Array([x, 0.1, z, x, y, z]), 3),
-    )
-    const stemMaterial = new three.LineBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.42,
-      blending: three.AdditiveBlending,
-      depthWrite: false,
-    })
-    const stem = new three.Line(stemGeometry, stemMaterial)
-    dataGroup?.add(stem)
+    stemPositions.set([x, 0.1, z, x, y, z], index * 6)
+    stemColors.set([color.r, color.g, color.b, color.r, color.g, color.b], index * 6)
+    glowPositions.set([x, y + 0.02, z], index * 3)
+    glowColors.set([color.r, color.g, color.b], index * 3)
 
-    const baseGeometry = new three.CircleGeometry(0.22, 28)
-    const baseMaterial = new three.MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.32,
-      side: three.DoubleSide,
-    })
-    const base = new three.Mesh(baseGeometry, baseMaterial)
-    base.rotation.x = -Math.PI / 2
-    base.position.set(x, 0.11, z)
-    dataGroup?.add(base)
-
-    if (glowTexture) {
-      const glowMaterial = new three.SpriteMaterial({
-        map: glowTexture,
-        color,
-        transparent: true,
-        opacity: 0.38,
-        blending: three.AdditiveBlending,
-        depthWrite: false,
+    let material = materials.get(hex)
+    if (!material) {
+      material = new three.MeshStandardMaterial({
+        color: hex,
+        emissive: hex,
+        emissiveIntensity: 1.45,
+        metalness: 0.58,
+        roughness: 0.24,
       })
-      const glow = new three.Sprite(glowMaterial)
-      glow.scale.set(1.55, 1.55, 1)
-      glow.position.set(x, y + 0.02, z)
-      dataGroup?.add(glow)
+      materials.set(hex, material)
     }
 
-    const stepGeometry = new three.BoxGeometry(0.58, 0.13, 0.58)
-    const stepMaterial = new three.MeshStandardMaterial({
-      color,
-      emissive: color,
-      emissiveIntensity: 1.55,
-      metalness: 0.62,
-      roughness: 0.22,
-    })
-    const step = new three.Mesh(stepGeometry, stepMaterial)
+    const step = new three.Mesh(boxGeometry, material)
     step.position.set(x, y, z)
     step.userData.event = event
     step.userData.baseY = y
     step.userData.phase = index
     dataGroup?.add(step)
     pulseSteps.push(step)
-
-    const coreGeometry = new three.SphereGeometry(0.1, 18, 14)
-    const coreMaterial = new three.MeshBasicMaterial({ color: 0xffffff })
-    const core = new three.Mesh(coreGeometry, coreMaterial)
-    core.position.set(x, y + 0.1, z)
-    core.userData.event = event
-    dataGroup?.add(core)
+    stepMeshes.push(step)
   })
+
+  const stemGeometry = new three.BufferGeometry()
+  stemGeometry.setAttribute('position', new three.BufferAttribute(stemPositions, 3))
+  stemGeometry.setAttribute('color', new three.BufferAttribute(stemColors, 3))
+  const stemMaterial = new three.LineBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.32,
+    blending: three.AdditiveBlending,
+    depthWrite: false,
+  })
+  dataGroup.add(new three.LineSegments(stemGeometry, stemMaterial))
+
+  if (glowTexture) {
+    const glowGeometry = new three.BufferGeometry()
+    glowGeometry.setAttribute('position', new three.BufferAttribute(glowPositions, 3))
+    glowGeometry.setAttribute('color', new three.BufferAttribute(glowColors, 3))
+    const glowMaterial = new three.PointsMaterial({
+      map: glowTexture,
+      size: 0.82,
+      sizeAttenuation: true,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.5,
+      blending: three.AdditiveBlending,
+      depthWrite: false,
+    })
+    const glowPoints = new three.Points(glowGeometry, glowMaterial)
+    glowPoints.renderOrder = 2
+    dataGroup.add(glowPoints)
+  }
 
   if (camera && controls) {
     const focusY = Math.min(4.1, Math.max(2.1, maxY * 0.42))
@@ -305,24 +326,27 @@ onMounted(async () => {
   pointer = new three.Vector2()
 
   function onPointerMove(event: PointerEvent) {
-    if (!renderer || !camera || !dataGroup || !raycaster || !pointer) return
+    if (!renderer || !camera || !raycaster || !pointer) return
     const rect = renderer.domElement.getBoundingClientRect()
     pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1
     pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1
     raycaster.setFromCamera(pointer, camera)
-    const hits = raycaster.intersectObjects(dataGroup.children, true)
-    const hit = hits.find((item) => item.object.userData.event)
-    const found = (hit?.object.userData.event as FeaturedMilestone | undefined) ?? null
-    emit('hover', found)
+    const hits = raycaster.intersectObjects(stepMeshes, false)
+    const found = (hits[0]?.object.userData.event as ResolvedMilestone | undefined) ?? null
+    const hoverKey = found ? `${found.song_id}-${found.threshold}-${found.date}` : ''
+    if (hoverKey !== lastHoverKey) {
+      lastHoverKey = hoverKey
+      emit('hover', found)
+    }
     renderer.domElement.style.cursor = found ? 'pointer' : 'grab'
   }
 
   function onClick() {
-    if (!renderer || !camera || !dataGroup || !raycaster || !pointer) return
+    if (!renderer || !camera || !raycaster || !pointer) return
     raycaster.setFromCamera(pointer, camera)
-    const hits = raycaster.intersectObjects(dataGroup.children, true)
-    const hit = hits.find((item) => item.object.userData.event)
-    if (hit) emit('select', hit.object.userData.event as FeaturedMilestone)
+    const hits = raycaster.intersectObjects(stepMeshes, false)
+    const hit = hits[0]?.object.userData.event as ResolvedMilestone | undefined
+    if (hit) emit('select', hit)
   }
 
   renderer.domElement.addEventListener('pointermove', onPointerMove)
@@ -354,8 +378,8 @@ onMounted(async () => {
     for (const step of pulseSteps) {
       const baseY = step.userData.baseY as number
       const phase = step.userData.phase as number
-      step.position.y = baseY + Math.sin(time * 1.25 + phase * 0.8) * 0.026
-      step.scale.setScalar(1 + Math.sin(time * 1.65 + phase * 0.7) * 0.035)
+      step.position.y = baseY + Math.sin(time * 1.25 + phase * 0.8) * 0.024
+      step.scale.setScalar(1 + Math.sin(time * 1.65 + phase * 0.7) * 0.03)
     }
     if (particleField) particleField.rotation.y += 0.00035
     renderer.render(scene, camera)

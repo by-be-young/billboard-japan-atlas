@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import SongCover from '@/components/SongCover.vue'
 import RankSparkline from '@/components/RankSparkline.vue'
@@ -43,6 +43,15 @@ const weekNumber = computed(() => isoWeekNumber(week.value.date))
 
 const keyword = ref('')
 const filter = ref<Filter>('all')
+
+// ---- bounded table viewport: reset its scroll on week / filter change -----
+const tableScroll = ref<HTMLElement | null>(null)
+
+watch([weekIndex, keyword, filter], () => {
+  void nextTick(() => {
+    if (tableScroll.value) tableScroll.value.scrollTop = 0
+  })
+})
 
 const filtered = computed(() => {
   const q = keyword.value.normalize('NFKC').toLowerCase().trim()
@@ -345,7 +354,7 @@ watchEffect(() => {
           <span>{{ week.date }} · SHOWING {{ filtered.length }} / {{ week.entries.length }}</span>
         </div>
 
-        <div class="rank-table-wrap panel-flat">
+        <div ref="tableScroll" class="rank-table-wrap panel-flat">
           <div :key="week.date" class="rank-table">
             <div class="rank-head">
               <span>RANK</span>
@@ -957,9 +966,28 @@ watchEffect(() => {
 }
 
 .rank-table-wrap {
-  /* `clip` keeps the rounded corners without creating a scroll container,
-     so the sticky column header sticks to the viewport instead of shifting. */
-  overflow: clip;
+  /* Bounded viewport: the 100-row table scrolls inside the panel and the
+     column header sticks to the top of this scroll container. */
+  max-height: clamp(420px, 72vh, 760px);
+  overflow-y: auto;
+  overflow-x: clip;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.rank-table-wrap::-webkit-scrollbar {
+  width: 8px;
+}
+
+.rank-table-wrap::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--thumb);
+  background-clip: padding-box;
+}
+
+.rank-table-wrap::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .rank-table {
@@ -976,12 +1004,11 @@ watchEffect(() => {
 
 .rank-head {
   position: sticky;
-  top: 84px;
+  top: 0;
   z-index: 5;
   padding: 12px 16px;
   border-bottom: 1px solid var(--line);
-  background: var(--overlay);
-  backdrop-filter: blur(16px);
+  background: var(--panel-solid);
   color: var(--chrome-600);
   font-family: var(--font-mono);
   font-size: 8px;
@@ -1198,10 +1225,6 @@ watchEffect(() => {
   .rank-head span:last-child,
   .rank-row .rank-trace {
     display: none;
-  }
-
-  .rank-head {
-    top: 72px;
   }
 
   .rail-hint {

@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { FeaturedMilestone } from '@/lib/types'
+import type { ResolvedMilestone } from '@/lib/types'
 import { basisLabel, regimeMeta } from '@/lib/data'
 import { formatDate } from '@/lib/format'
 
 const props = withDefaults(
   defineProps<{
-    events: FeaturedMilestone[]
+    events: ResolvedMilestone[]
     compact?: boolean
+    scrollable?: boolean
   }>(),
-  { compact: false },
+  { compact: false, scrollable: false },
 )
 
 const maxWeeks = computed(() => Math.max(...props.events.map((event) => event.weeks), 1))
@@ -24,10 +25,10 @@ function tone(threshold: number) {
 </script>
 
 <template>
-  <div class="ladder-list" :class="{ compact }">
+  <div class="ladder-list" :class="{ compact, 'is-scroll': scrollable && !compact }">
     <RouterLink
       v-for="(event, index) in events"
-      :key="`${event.song_id}-${event.threshold}`"
+      :key="`${event.song_id}-${event.threshold}-${event.date}`"
       :to="`/songs/${event.song_id}`"
       class="ladder-row"
       :class="`tone-${tone(event.threshold)}`"
@@ -64,6 +65,27 @@ function tone(threshold: number) {
 .ladder-list {
   display: flex;
   flex-direction: column;
+}
+
+.ladder-list.is-scroll {
+  max-height: 560px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding-right: 6px;
+}
+
+.ladder-list.is-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.ladder-list.is-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--thumb);
+}
+
+.ladder-list.is-scroll::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .ladder-row {

@@ -22,13 +22,37 @@ const gradientId = `spark-${uid}`
 const pad = 3
 const maxRank = 100
 
+/**
+ * A 259-week series squeezed into ~96px is denser than one sample per pixel.
+ * Bucket values into ~2px slots and keep each bucket's best (lowest) rank so
+ * peaks survive while the line stays legible. Short series pass through as-is.
+ */
+const sampled = computed<Array<number | null>>(() => {
+  const values = props.values
+  const bucketCount = Math.max(24, Math.round(props.width / 2))
+  if (values.length <= bucketCount) return values
+  const result: Array<number | null> = []
+  for (let bucket = 0; bucket < bucketCount; bucket += 1) {
+    const start = Math.floor((bucket * values.length) / bucketCount)
+    const end = Math.max(start + 1, Math.floor(((bucket + 1) * values.length) / bucketCount))
+    let best: number | null = null
+    for (let index = start; index < end; index += 1) {
+      const value = values[index]
+      if (value === null || value === undefined) continue
+      if (best === null || value < best) best = value
+    }
+    result.push(best)
+  }
+  return result
+})
+
 const points = computed(() =>
-  props.values.map((value, index) => {
+  sampled.value.map((value, index) => {
     if (value === null || value === undefined) return null
     const x =
-      props.values.length <= 1
+      sampled.value.length <= 1
         ? props.width / 2
-        : pad + (index / (props.values.length - 1)) * (props.width - pad * 2)
+        : pad + (index / (sampled.value.length - 1)) * (props.width - pad * 2)
     const y = pad + ((value - 1) / (maxRank - 1)) * (props.height - pad * 2)
     return { x, y, value }
   }),

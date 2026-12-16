@@ -64,15 +64,17 @@ const sPoints = computed<Array<number | null>>(() =>
 )
 
 const streamingWeekRows = computed(() =>
-  sRows.value.map((row) => ({
-    date: row.date,
-    rank: row.rank,
-    previous: row.previous_rank,
-    delta: row.delta,
-    isNew: row.is_new,
-    weeksOnChart: row.weeks_on_chart,
-    isPeak: row.rank === sFact.value?.peak,
-  })),
+  sRows.value
+    .map((row) => ({
+      date: row.date,
+      rank: row.rank,
+      previous: row.previous_rank,
+      delta: row.delta,
+      isNew: row.is_new,
+      weeksOnChart: row.weeks_on_chart,
+      isPeak: row.rank === sFact.value?.peak,
+    }))
+    .reverse(),
 )
 
 const statusSteps = computed(() =>
@@ -100,6 +102,7 @@ const weekRows = computed(() => {
       }
     })
     .filter((row) => row.rank !== null)
+    .reverse()
 })
 
 function eventTone(event: MilestoneEvent) {
@@ -342,9 +345,9 @@ onMounted(() => {
                   <span class="eyebrow">STREAMING WEEK LOG</span>
                   <h2>流媒体周记录</h2>
                 </div>
-                <span class="mono dim">{{ streamingWeekRows.length }} WEEKS</span>
+                <span class="mono dim">{{ streamingWeekRows.length }} WEEKS · 最新在上</span>
               </div>
-              <div class="week-table panel-flat">
+              <div :key="`s-${id}`" class="week-table panel-flat">
                 <div class="week-head">
                   <span>DATE</span>
                   <span>RANK</span>
@@ -411,9 +414,9 @@ onMounted(() => {
               <span class="eyebrow">WEEK LOG</span>
               <h2>周记录</h2>
             </div>
-            <span class="mono dim">{{ weekRows.length }} WEEKS</span>
+            <span class="mono dim">{{ weekRows.length }} WEEKS · 最新在上</span>
           </div>
-          <div class="week-table panel-flat">
+          <div :key="`h-${id}`" class="week-table panel-flat">
             <div class="week-head">
               <span>DATE</span>
               <span>RANK</span>
@@ -993,7 +996,26 @@ onMounted(() => {
 }
 
 .week-table {
-  overflow: hidden;
+  max-height: 540px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.week-table::-webkit-scrollbar {
+  width: 8px;
+}
+
+.week-table::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--thumb);
+  background-clip: padding-box;
+}
+
+.week-table::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .week-head,
@@ -1006,7 +1028,11 @@ onMounted(() => {
 }
 
 .week-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   min-height: 34px;
+  background: var(--panel-solid);
   color: var(--chrome-600);
   font-family: var(--font-mono);
   font-size: 8px;

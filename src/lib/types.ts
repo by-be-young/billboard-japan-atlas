@@ -116,6 +116,13 @@ export type FeaturedMilestone = MilestoneEvent & {
   confidence: 'high'
 }
 
+/** Any dated milestone event whose weeks-to-milestone resolved (official or chart-derived). */
+export type ResolvedMilestone = MilestoneEvent & {
+  weeks: number
+  basis: WeekBasis
+  family: WeekFamily
+}
+
 export interface MilestoneStatus {
   id: string
   title: string

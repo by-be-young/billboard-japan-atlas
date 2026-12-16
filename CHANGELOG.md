@@ -2,6 +2,27 @@
 
 本项目从设计阶段开始记录。格式参考 Keep a Changelog，版本遵循 SemVer。
 
+## [0.9.0] - 2026-12-16
+
+### Added
+
+- **里程碑阶梯全量事件**：3D 阶梯与分组列表由 13 条官方明示样本扩展为 **507 条已算周数事件**（`official_stated` 13 / `official_chart` 212 / `computed_chart` 282）；新增「周数依据」筛选（全部 507 / 官方证据 225 / 官方明示 13 / 在榜推算 282），与阈值筛选叠加；overlay 增加依据徽标与制度徽标，并为官方 chart-in 与在榜推算两种口径提供说明文案。
+- 类型 `ResolvedMilestone`（`src/lib/types.ts`）；文档 21；`.preview/smoke_v09.mjs`（92 项全部通过）。
+- 单曲页周记录表头标注 `N WEEKS · 最新在上`，两张周记录表切歌时以 key 重置滚动位置。
+
+### Changed
+
+- **里程碑 3D 场景重写**：507 个台阶共享一份几何与按色系共享材质，stem 合并为单个 `LineSegments(vertexColors)`、glow 合并为单个 `Points`，重叠点哈希抖动分散，raycast 仅检测台阶并用 `lastHoverKey` 去重。分组阶梯列表在组内限高 `560px` 滚动。
+- **长表格限高滚动**：周榜页 / 流媒榜页 `.rank-table-wrap` 限高 `clamp(420px, 72vh, 760px)` 内滚动，表头 sticky 于 `top: 0` 且改用不透明背景，切周 / 搜索 / 筛选自动回顶；单曲页周记录表限高 `540px` 内滚动 + sticky 表头，并改为**最新在上**。
+- **流线图降密**：`RankSparkline` 分桶降采样（96px → 48 桶、保留峰值，单图命令数 ≤ 48）；`RankChart` 密集轨迹（> 60 周）仅标注峰值与最新周圆点；`PointsTrace` 密集模式加宽柱距、取消圆角与缺失周基线刻度。
+- **周切换不再重建页面**：`App.vue` 中 `RouterView` 的 key 由 `$route.fullPath` 改为 `$route.path`。此前仅 `?week=` 变化也会触发 420ms 离场过渡并重建整页，导致周榜页按 `←` 后在过渡期间按 `→` 丢失键盘事件；现 ← / → 连按稳定，深链同步由页面内 `route.query.week` 监听保持。
+- 版本号统一为 `0.9.0`（package.json、package-lock、页脚）。
+
+### Data notes
+
+- 数据文件与管线零改动：`chart.json`、`hot100_archive.json`、`streaming.json`、`songs.json`、`milestones.json` 与 v0.8 完全一致。
+- 里程碑 810 条带日期事件中 507 条具备周数（S1 4 / S2 150 / S3 353；阈值 1–13 億分布 173 / 99 / 62 / 52 / 44 / 22 / 20 / 14 / 9 / 6 / 4 / 1 / 1；最大周数 414），303 条待补全保持 `—`。
+
 ## [0.8.0] - 2026-12-16
 
 ### Added

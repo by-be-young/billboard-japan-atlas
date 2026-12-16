@@ -53,6 +53,18 @@ function areaPath(segment: Array<{ x: number; y: number }>) {
 
 const gridRanks = [1, 10, 25, 50, 75, 100]
 const activePoint = computed(() => (active.value === null ? null : points.value[active.value]))
+/** 259-week windows are dense: keep the line clean and only mark the peak weeks and latest week. */
+const dense = computed(() => props.dates.length > 60)
+const peakRank = computed(() => {
+  const valid = props.ranks.filter((rank): rank is number => rank !== null)
+  return valid.length ? Math.min(...valid) : 0
+})
+const lastPointIndex = computed(() => {
+  for (let index = props.ranks.length - 1; index >= 0; index -= 1) {
+    if (props.ranks[index] !== null && props.ranks[index] !== undefined) return index
+  }
+  return -1
+})
 
 const xTicks = computed(() => {
   const total = props.dates.length
@@ -121,25 +133,25 @@ function onMove(event: MouseEvent) {
           :d="linePath(segment)"
           fill="none"
           stroke="url(#rank-line)"
-          stroke-width="2.2"
+          :stroke-width="dense ? 1.9 : 2.2"
           stroke-linecap="round"
           stroke-linejoin="round"
         />
       </g>
 
       <g v-for="(point, index) in points" :key="`point-${index}`">
-        <template v-if="point">
+        <template v-if="point && (!dense || point.rank === peakRank || point.index === lastPointIndex)">
           <circle
             v-if="point.rank <= 3"
             :cx="point.x"
             :cy="point.y"
-            r="7"
+            :r="dense ? 8 : 7"
             fill="none"
             stroke="#ff2d6f"
             stroke-opacity=".35"
           />
-          <circle :cx="point.x" :cy="point.y" r="3.2" fill="var(--chrome-100)" />
-          <circle :cx="point.x" :cy="point.y" r="6" fill="#35e6ff" fill-opacity=".12" />
+          <circle :cx="point.x" :cy="point.y" :r="dense ? 3 : 3.2" fill="var(--chrome-100)" />
+          <circle :cx="point.x" :cy="point.y" :r="dense ? 7 : 6" fill="#35e6ff" fill-opacity=".12" />
         </template>
       </g>
 

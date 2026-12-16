@@ -25,8 +25,8 @@ function showDate(index: number) {
 const bars = computed(() =>
   props.points.map((value, index) => {
     const slot = innerWidth / props.dates.length
-    const x = pad.left + index * slot + slot * 0.23
-    const barWidth = slot * 0.54
+    const x = pad.left + index * slot + slot * (dense.value ? 0.16 : 0.23)
+    const barWidth = slot * (dense.value ? 0.68 : 0.54)
     const barHeight = value === null ? 0 : Math.max(2, (value / maxPoints.value) * innerHeight)
     return {
       value,
@@ -67,12 +67,12 @@ const bars = computed(() =>
           :y="bar.y"
           :width="bar.width"
           :height="bar.height"
-          rx="2"
+          :rx="dense ? 1 : 2"
           fill="url(#points-fill)"
         >
           <title>{{ formatDate(bar.date) }} · {{ formatNumber(bar.value) }} pts</title>
         </rect>
-        <g v-else>
+        <g v-else-if="!dense">
           <line
             :x1="bar.x + bar.width / 2 - 4"
             :x2="bar.x + bar.width / 2 + 4"
@@ -81,7 +81,6 @@ const bars = computed(() =>
             stroke="var(--chrome-600)"
           />
           <text
-            v-if="!dense"
             :x="bar.x + bar.width / 2"
             :y="height - pad.bottom - 10"
             text-anchor="middle"
