@@ -44,7 +44,7 @@ const bars = computed(() =>
   <div class="points-trace">
     <div class="trace-head">
       <span>POINTS TRACE / 单曲自身点数</span>
-      <span>仅展示已公开点数 · 不补零</span>
+      <span>官方公开点数</span>
     </div>
     <svg :viewBox="`0 0 ${width} ${height}`" role="img" aria-label="单曲自身点数轨迹">
       <defs>
@@ -58,7 +58,7 @@ const bars = computed(() =>
         :x2="width - pad.right"
         :y1="height - pad.bottom"
         :y2="height - pad.bottom"
-        stroke="rgba(232,236,244,.12)"
+        stroke="var(--line-strong)"
       />
       <g v-for="(bar, index) in bars" :key="index">
         <rect

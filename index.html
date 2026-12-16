@@ -3,15 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#05060a" />
+    <meta name="theme-color" content="#f3f1f7" />
     <meta
       name="description"
-      content="Billboard JAPAN 榜单数据图谱：周榜轨迹、流媒体里程碑与可复核的统计口径。非商业粉丝项目。"
+      content="Billboard JAPAN 榜单数据图谱：周榜轨迹、流媒体里程碑与统计口径。非商业粉丝项目。"
     />
     <meta property="og:title" content="J-Chart Atlas · Billboard JAPAN 数据图谱" />
     <meta
       property="og:description"
-      content="把榜单折叠成一片星系。轨迹、里程碑与口径，而不是又一个排行榜。"
+      content="榜单轨迹、流媒体里程碑与统计口径，折叠成一片星系。"
     />
     <meta property="og:type" content="website" />
     <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
@@ -24,6 +24,19 @@
     <title>J-Chart Atlas · Billboard JAPAN 数据图谱</title>
   </head>
   <body>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('bb-atlas-theme') || 'light'
+          if (t !== 'dark') t = 'light'
+          document.documentElement.dataset.theme = t
+          var m = document.querySelector('meta[name="theme-color"]')
+          if (m) m.setAttribute('content', t === 'dark' ? '#05060a' : '#f3f1f7')
+        } catch (e) {
+          document.documentElement.dataset.theme = 'light'
+        }
+      })()
+    </script>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

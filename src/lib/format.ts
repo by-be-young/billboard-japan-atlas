@@ -40,7 +40,7 @@ export function padRank(value: number | null | undefined): string {
 }
 
 export function thresholdLabel(value: number | null | undefined): string {
-  if (!value) return '未公开'
+  if (!value) return '—'
   return `${value}億`
 }
 

@@ -169,13 +169,12 @@ function barWidth(count: number) {
           <div>
             <span class="eyebrow is-hot">STREAMING MILESTONES / 1億→13億</span>
             <h1 class="display-lg">
-              {{ formatNumber(milestones.summary.songs) }} 首歌，<br />
-              越过<span class="hot-text">1 億</span>。
+              流媒体<span class="hot-text">里程碑索引</span>
             </h1>
             <p class="section-lede">
-              官方专题页只告诉我们「到过几亿」，不告诉我们「什么时候到」。这里把两种事实分开：
-              已核实的突破事件（{{ formatNumber(milestones.summary.events) }} 条带日期，其中
-              {{ formatNumber(milestones.summary.events_with_weeks) }} 条算出周数），和只证明最高档位的状态。
+              专题索引记录各曲最高里程碑档位；突破事件库收录带日期的里程碑记录（{{
+                formatNumber(milestones.summary.events)
+              }} 条带日期，其中 {{ formatNumber(milestones.summary.events_with_weeks) }} 条算出周数）。
             </p>
           </div>
           <div class="milestone-hero-stats">
@@ -214,7 +213,7 @@ function barWidth(count: number) {
           <div class="scene-topbar">
             <div>
               <span class="eyebrow">3D LADDER / SPATIAL INDEX</span>
-              <h2>把「第几周」立起来</h2>
+              <h2>周数<span class="cold-text">三维索引</span></h2>
             </div>
             <div class="scene-filters">
               <button
@@ -264,15 +263,15 @@ function barWidth(count: number) {
                 </div>
               </template>
               <template v-else>
-                <span class="eyebrow">NO STEP SELECTED</span>
-                <p>当前筛选下没有可展示的官方周数样本。</p>
+                <span class="eyebrow">STEP PREVIEW</span>
+                <p>调整筛选条件后，官方周数样本将在此展示。</p>
               </template>
             </div>
           </div>
 
           <div class="scene-footnote">
-            <span>3D 仅作空间索引，x 轴为周数、y 轴为阈值、z 轴为年份。</span>
-            <span>跨 S1 / S2 / S3 不构成速度排名。</span>
+            <span>3D 空间索引：x 轴为周数、y 轴为阈值、z 轴为年份。</span>
+            <span>S1 / S2 / S3 分属不同统计制度。</span>
           </div>
         </div>
       </div>
@@ -286,11 +285,11 @@ function barWidth(count: number) {
           tone="hot"
         >
           <template #title>
-            同一口径，<br />
-            才谈<span class="hot-text">速度</span>。
+            同制度<br />
+            <span class="hot-text">周数排序</span>
           </template>
           <template #description>
-            官方文章明确写「チャートインN週目」的样本，按统计 regime 分组。组内按周数升序；组与组之间不做排名。
+            官方文章明确写「チャートインN週目」的样本，按统计 regime 分组，组内按周数升序；S1 / S2 / S3 分别成组。
           </template>
         </SectionHeading>
 
@@ -318,13 +317,11 @@ function barWidth(count: number) {
           tone="hot"
         >
           <template #title>
-            周数事件库：<br />
-            <span class="hot-text">破几億</span>，卡在第几周。
+            周数<span class="hot-text">事件库</span>
           </template>
           <template #description>
             每一条都来自 Billboard JAPAN 周报《ストリーミングまとめ》里宣布的突破事件。周数优先取官方明示，其次取突破周
             Streaming Songs 周榜的「チャートイン」，再次沿用最近一次官方在榜周的 chart-in（chart-in 只在在榜周递增）。
-            显示 — 表示窗口内没有可核实的在榜锚点，不估算。
           </template>
         </SectionHeading>
 
@@ -335,7 +332,7 @@ function barWidth(count: number) {
             <span class="threshold-bar">
               <i :style="{ width: `${(row.with_weeks / Math.max(row.events, 1)) * 100}%` }"></i>
             </span>
-            <small class="threshold-meta">官方 {{ row.official }} · 推算 {{ row.computed }} · 未解 {{ row.unresolved }}</small>
+            <small class="threshold-meta">官方 {{ row.official }} · 推算 {{ row.computed }} · 无周数 {{ row.unresolved }}</small>
           </div>
         </div>
 
@@ -409,7 +406,7 @@ function barWidth(count: number) {
         </div>
 
         <div v-if="!filteredEvents.length" class="status-empty">
-          没有匹配的事件。试试清空搜索，或切换证据类型 / 阈值 / regime。
+          调整筛选条件，或清空搜索后浏览完整事件库。
         </div>
 
         <div class="status-pager">
@@ -425,13 +422,11 @@ function barWidth(count: number) {
         <div>
           <span class="eyebrow is-hot">DISTRIBUTION / HIGHEST THRESHOLD</span>
           <h2 class="section-title">
-            大多数歌，<br />
-            停在<span class="amber-text">第一档</span>。
+            档位<span class="amber-text">分布</span>
           </h2>
           <p class="section-lede">
-            {{ formatNumber(distCount(1)) }} 首歌最高只到 1 億，{{ formatNumber(distCount(2)) }} 首到 2 億；越往上，样本越薄。
-            条形长度使用平方根比例，数字是实际曲数——否则 1 億的 {{ formatNumber(distCount(1)) }} 会把
-            {{ milestones.summary.max_threshold }} 億的 {{ distCount(milestones.summary.max_threshold) }} 压成一条看不见的线。
+            {{ formatNumber(distCount(1)) }} 首歌最高到 1 億，{{ formatNumber(distCount(2)) }} 首到 2 億；越往上，样本越薄。
+            条形长度使用平方根比例，数字是实际曲数。
           </p>
           <div class="distribution-source">
             <span>SOURCE</span>
@@ -460,7 +455,7 @@ function barWidth(count: number) {
             <span class="eyebrow">STATUS INDEX / {{ formatNumber(milestones.summary.songs) }} SONGS</span>
             <h2 class="section-title">全量索引</h2>
             <p class="section-lede">
-              专题页的每一首歌都在这里。点击进入单曲页；窗口内没有 Hot 100 轨迹的曲目会显示「没有轨迹」，而不是伪造一条线。
+              专题页收录的每一首歌都在这里。点击进入单曲页；窗口内上榜曲目附 Hot 100 轨迹徽标。
             </p>
           </div>
           <div class="status-controls">
@@ -639,7 +634,7 @@ function barWidth(count: number) {
   padding: 3px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: rgba(232, 236, 244, 0.02);
+  background: var(--panel-2);
 }
 
 .filter-chip {
@@ -659,7 +654,7 @@ function barWidth(count: number) {
 }
 
 .filter-chip.active {
-  background: rgba(232, 236, 244, 0.1);
+  background: var(--chip);
   color: var(--chrome-100);
 }
 
@@ -675,9 +670,9 @@ function barWidth(count: number) {
   left: 22px;
   width: min(300px, calc(100% - 44px));
   padding: 18px;
-  border: 1px solid rgba(232, 236, 244, 0.14);
+  border: 1px solid var(--line);
   border-radius: 12px;
-  background: rgba(7, 9, 16, 0.82);
+  background: var(--overlay);
   backdrop-filter: blur(14px);
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.3);
   pointer-events: auto;
@@ -850,7 +845,7 @@ function barWidth(count: number) {
   border-bottom: 1px solid var(--line-soft);
   background:
     radial-gradient(50% 90% at 90% 30%, rgba(255, 179, 71, 0.055), transparent 70%),
-    rgba(7, 9, 16, 0.4);
+    var(--panel-2);
 }
 
 .distribution-grid {
@@ -913,7 +908,7 @@ function barWidth(count: number) {
 
 .dist-bar {
   height: 15px;
-  background: rgba(232, 236, 244, 0.055);
+  background: var(--track);
   overflow: hidden;
 }
 
@@ -969,7 +964,7 @@ function barWidth(count: number) {
   padding: 0 12px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: rgba(232, 236, 244, 0.025);
+  background: var(--panel-2);
 }
 
 .status-search svg {
@@ -1032,13 +1027,13 @@ function barWidth(count: number) {
 }
 
 button.status-row:hover {
-  background: rgba(232, 236, 244, 0.03);
+  background: var(--hover);
 }
 
 .status-row-head {
   min-height: 36px;
   border-bottom: 1px solid var(--line);
-  background: rgba(232, 236, 244, 0.02);
+  background: var(--panel-2);
   color: var(--chrome-600);
   font-family: var(--font-mono);
   font-size: 8px;
@@ -1134,7 +1129,7 @@ button.status-row:hover {
 }
 
 .status-pager button:disabled {
-  color: var(--chrome-700, #363b48);
+  color: var(--chrome-700, var(--chrome-600));
   cursor: not-allowed;
 }
 
@@ -1187,7 +1182,7 @@ button.status-row:hover {
   display: block;
   height: 3px;
   border-radius: 999px;
-  background: rgba(232, 236, 244, 0.08);
+  background: var(--track);
   overflow: hidden;
 }
 
@@ -1241,7 +1236,7 @@ button.status-row:hover {
 }
 
 .ev-row:hover {
-  background: rgba(232, 236, 244, 0.028);
+  background: var(--hover);
 }
 
 .ev-head {

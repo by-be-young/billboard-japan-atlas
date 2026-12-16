@@ -147,15 +147,14 @@ watchEffect(() => {
           <div class="chart-hero-copy">
             <span class="eyebrow is-hot">WEEKLY CHART / JAPAN HOT 100</span>
             <h1 class="display-lg">
-              <template v-if="isLatest">本周<span class="hot-text">100</span><br />个位置。</template>
-              <template v-else>第 {{ weekNumber }} 周<br /><span class="hot-text">100</span> 个位置。</template>
+              <template v-if="isLatest">本周 <span class="hot-text">Hot 100</span></template>
+              <template v-else>归档周 · 第 {{ weekNumber }} 周 <span class="hot-text">Hot 100</span></template>
             </h1>
             <p class="section-lede">
-              100 首歌进入榜单，只有前 50 名公开综合点数。名次是完整的，点数是局部的；
-              我们把这条边界画出来，而不是把空白填成零。
+              100 首歌曲的名次、上期排位、新进标记与综合点数汇总；可在 102 周归档间切换漫游。
             </p>
             <div class="hero-actions">
-              <RouterLink to="/methodology" class="btn btn-ghost">为什么只有 50 组点数</RouterLink>
+              <RouterLink to="/methodology" class="btn btn-ghost">统计口径</RouterLink>
               <a :href="sourceUrl" target="_blank" rel="noreferrer" class="link-arrow">
                 官方原始页
                 <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -285,11 +284,11 @@ watchEffect(() => {
           <div class="skyline-head">
             <div>
               <span class="eyebrow">RANK SKYLINE</span>
-              <h2>{{ week.date }} · 100 个位置的形状</h2>
+              <h2>{{ week.date }} · 名次轮廓</h2>
             </div>
             <div class="skyline-legend">
-              <span><i class="is-points"></i> 点数公开</span>
-              <span><i class="is-hidden"></i> 点数未公开</span>
+              <span><i class="is-points"></i> 有点数</span>
+              <span><i class="is-hidden"></i> —</span>
             </div>
           </div>
           <div :key="week.date" class="skyline-bars" role="img" :aria-label="`${week.date} Hot 100 名次结构`">
@@ -300,12 +299,12 @@ watchEffect(() => {
               class="skyline-bar"
               :class="{ 'has-points': entry.points !== null, 'is-top': entry.rank <= 10 }"
               :style="{ height: `${Math.max(5, 100 - entry.rank)}%` }"
-              :title="`#${entry.rank} ${entry.title} / ${entry.artist}${entry.points ? ` / ${formatNumber(entry.points)} pts` : ' / points not published'}`"
+              :title="`#${entry.rank} ${entry.title} / ${entry.artist}${entry.points ? ` / ${formatNumber(entry.points)} pts` : ''}`"
             ></RouterLink>
           </div>
           <div class="skyline-axis">
             <span>#1</span>
-            <span>#50 / points boundary</span>
+            <span>#50</span>
             <span>#100</span>
           </div>
         </div>
@@ -344,7 +343,6 @@ watchEffect(() => {
 
         <div class="table-meta">
           <span>{{ week.date }} · SHOWING {{ filtered.length }} / {{ week.entries.length }}</span>
-          <span>51–100 名点数未公开 · 显示 —</span>
         </div>
 
         <div class="rank-table-wrap panel-flat">
@@ -378,7 +376,7 @@ watchEffect(() => {
               </span>
               <span class="rank-points">
                 <strong :class="{ muted: entry.points === null }">{{ formatNumber(entry.points) }}</strong>
-                <small>{{ entry.points === null ? 'NOT PUBLISHED' : 'PTS' }}</small>
+                <small>{{ entry.points === null ? '—' : 'PTS' }}</small>
               </span>
               <DeltaBadge :delta="entry.delta" :is-new="entry.is_new" compact />
               <span class="rank-trace">
@@ -394,8 +392,8 @@ watchEffect(() => {
         </div>
 
         <div v-if="!filtered.length" class="empty-state panel-flat">
-          <span>NO MATCH</span>
-          <p>没有符合条件的曲目。试试清空搜索，或切换到「全部 100」。</p>
+          <span>EMPTY RESULT</span>
+          <p>调整筛选条件，或清空搜索后浏览完整榜单。</p>
         </div>
 
         <div class="table-note">
@@ -403,10 +401,9 @@ watchEffect(() => {
           <p>
             本页显示 {{ week.date }}（窗口第 {{ weekIndex + 1 }} / {{ weekCharts.length }} 周）的
             Hot 100。可用上方时间轨道、左右按钮或键盘 ← → 切换到窗口内任意一周；周号按 ISO-8601 计算。
-            WKS 为官方累计在榜周数；名次、上期排位与 NEW 标记均取自官方该周页面。点数仅取前 50 名公开值，
-            未公开处保留 <code>null</code>，不插值、不补零。右侧 {{ chart.coverage.weeks_in_window }}W TRACE
-            覆盖 {{ chart.coverage.window_from }} → {{ chart.coverage.window_to }} 共
-            {{ chart.coverage.weeks_in_window }} 个公开周。完整口径与周更流程见
+            WKS 为官方累计在榜周数；名次、上期排位与 NEW 标记均取自官方该周页面。右侧
+            {{ chart.coverage.weeks_in_window }}W TRACE 覆盖 {{ chart.coverage.window_from }} →
+            {{ chart.coverage.window_to }} 共 {{ chart.coverage.weeks_in_window }} 个公开周。完整口径与周更流程见
             <RouterLink to="/methodology">方法页</RouterLink>。
           </p>
         </div>
@@ -474,7 +471,7 @@ watchEffect(() => {
   height: 30px;
   border: 1px solid var(--line-strong);
   border-radius: 999px;
-  background: rgba(232, 236, 244, 0.03);
+  background: var(--panel-2);
   color: var(--chrome-200);
   font-family: var(--font-mono);
   font-size: 12px;
@@ -488,8 +485,8 @@ watchEffect(() => {
 }
 
 .week-step:hover:not(:disabled) {
-  border-color: rgba(232, 236, 244, 0.32);
-  background: rgba(232, 236, 244, 0.1);
+  border-color: var(--line-strong);
+  background: var(--hover);
   color: var(--chrome-100);
 }
 
@@ -636,7 +633,7 @@ watchEffect(() => {
 .coverage-bar > div {
   flex: 1;
   height: 3px;
-  background: rgba(232, 236, 244, 0.08);
+  background: var(--track);
 }
 
 .coverage-bar i {
@@ -679,7 +676,7 @@ watchEffect(() => {
   overflow-y: hidden;
   padding-bottom: 4px;
   scrollbar-width: thin;
-  scrollbar-color: rgba(232, 236, 244, 0.22) transparent;
+  scrollbar-color: var(--thumb) transparent;
 }
 
 .rail-scroll::-webkit-scrollbar {
@@ -688,7 +685,7 @@ watchEffect(() => {
 
 .rail-scroll::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: rgba(232, 236, 244, 0.22);
+  background: var(--thumb);
 }
 
 .rail-inner {
@@ -702,7 +699,7 @@ watchEffect(() => {
   gap: 2px;
   height: 54px;
   padding: 0 1px;
-  border-bottom: 1px solid rgba(232, 236, 244, 0.12);
+  border-bottom: 1px solid var(--line-soft);
 }
 
 .rail-tick {
@@ -711,7 +708,7 @@ watchEffect(() => {
   padding: 0;
   border: 0;
   border-radius: 2px 2px 0 0;
-  background: #262c3a;
+  background: var(--chip);
   cursor: pointer;
   transition:
     background var(--motion-fast),
@@ -726,7 +723,7 @@ watchEffect(() => {
 }
 
 .rail-tick.empty {
-  background: #1a1f2b;
+  background: var(--track);
 }
 
 .rail-tick.latest:not(.active) {
@@ -812,7 +809,7 @@ watchEffect(() => {
 }
 
 .skyline-legend .is-hidden {
-  background: #2b3140;
+  background: var(--track);
 }
 
 .skyline-bars {
@@ -821,14 +818,14 @@ watchEffect(() => {
   gap: 2px;
   height: 132px;
   padding: 0 2px;
-  border-bottom: 1px solid rgba(232, 236, 244, 0.12);
+  border-bottom: 1px solid var(--line-soft);
   animation: skylineIn 0.42s var(--ease-out, ease) both;
 }
 
 .skyline-bar {
   flex: 1;
   min-width: 1px;
-  background: #252b38;
+  background: var(--track);
   transition:
     background var(--motion-fast),
     filter var(--motion-fast),
@@ -895,7 +892,7 @@ watchEffect(() => {
   padding: 0 12px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: rgba(232, 236, 244, 0.025);
+  background: var(--panel-2);
 }
 
 .search-box svg {
@@ -923,7 +920,7 @@ watchEffect(() => {
   padding: 3px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: rgba(232, 236, 244, 0.02);
+  background: var(--panel-2);
 }
 
 .filter-chip {
@@ -944,7 +941,7 @@ watchEffect(() => {
 }
 
 .filter-chip.active {
-  background: rgba(232, 236, 244, 0.1);
+  background: var(--chip);
   color: var(--chrome-100);
 }
 
@@ -983,7 +980,7 @@ watchEffect(() => {
   z-index: 5;
   padding: 12px 16px;
   border-bottom: 1px solid var(--line);
-  background: rgba(11, 13, 20, 0.92);
+  background: var(--overlay);
   backdrop-filter: blur(16px);
   color: var(--chrome-600);
   font-family: var(--font-mono);
@@ -1003,7 +1000,7 @@ watchEffect(() => {
 }
 
 .rank-row:hover {
-  background: rgba(232, 236, 244, 0.03);
+  background: var(--hover);
 }
 
 .rank-number {

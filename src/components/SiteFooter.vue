@@ -50,10 +50,10 @@ import { formatDate } from '@/lib/format'
 
     <div class="container-wide footer-bottom">
       <p>
-        非商业性粉丝项目。Billboard JAPAN 名称、榜单与相关数据版权归其权利人所有；本站不转载榜单正文与封面，
-        仅展示可复核的事实字段与短引。公开构成指标最多展示前 20 名。
+        非商业性粉丝项目。Billboard JAPAN 名称、榜单与相关数据版权归其权利人所有；本站展示可复核的事实字段与短引，
+        署名 Billboard JAPAN。
       </p>
-      <span>Vue 3 · Three.js · Static-first / v0.5.0</span>
+      <span>Vue 3 · Three.js · Static-first / v0.6.0</span>
     </div>
   </footer>
 </template>
@@ -64,8 +64,8 @@ import { formatDate } from '@/lib/format'
   z-index: 2;
   border-top: 1px solid var(--line-soft);
   background:
-    linear-gradient(180deg, rgba(5, 6, 10, 0), rgba(5, 6, 10, 0.92) 30%),
-    rgba(5, 6, 10, 0.5);
+    linear-gradient(180deg, transparent, var(--panel-2) 30%),
+    var(--panel-2);
 }
 
 .footer-inner {

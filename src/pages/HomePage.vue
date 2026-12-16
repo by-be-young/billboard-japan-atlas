@@ -34,7 +34,7 @@ const championLine = computed(() => {
       : entry.previous_rank === 1
         ? '守住第 1 名'
         : `从第 ${entry.previous_rank} 名升至第 1 名`
-  return `${entry.artist}「${entry.title}」${move}。右侧是近 ${chart.coverage.weeks_in_window} 周名次轨迹，不是预测。`
+  return `${entry.artist}「${entry.title}」${move}。右侧为近 ${chart.coverage.weeks_in_window} 周名次轨迹。`
 })
 
 const tickerItems = computed(() => {
@@ -46,7 +46,7 @@ const tickerItems = computed(() => {
     `${formatNumber(milestones.summary.songs)} STREAMING MILESTONES`,
     `${milestones.summary.artists} ARTISTS`,
     `${formatNumber(milestones.summary.events_with_weeks)} DATED WEEK COUNTS`,
-    'NO TOTAL-POINTS AGGREGATION',
+    'SELF-TRACKED POINTS',
   ]
 })
 
@@ -78,8 +78,7 @@ onMounted(() => {
           </p>
 
           <p class="hero-sub">
-            不是又一个排行榜。这里只保留可复核的轨迹、流媒体里程碑与计算口径——
-            点数只属于单曲自己，不制造虚假的总分。
+            可复核的名次轨迹、流媒体里程碑与计算口径，按单曲自身脉络依次呈现。
           </p>
 
           <div class="hero-actions">
@@ -165,12 +164,11 @@ onMounted(() => {
           link-label="打开完整周榜"
         >
           <template #title>
-            本周，<span class="hot-text">100 个位置</span><br />
-            只有 50 组点数。
+            本周<span class="hot-text">名次脉冲</span>
           </template>
           <template #description>
             新进 {{ chart.summary.new }} 首，换手 {{ Math.round(chart.summary.turnover * 100) }}%，Top 10 留住
-            {{ chart.summary.top10_retention }} 席。我们保留 51–100 名的名次，但不把未公开的点数补成 0。
+            {{ chart.summary.top10_retention }} 席。
           </template>
         </SectionHeading>
 
@@ -196,7 +194,7 @@ onMounted(() => {
             suffix="/ 100"
             accent="amber"
             :meter="chart.coverage.points_ratio * 100"
-            note="官方只公开前 50 名综合点数；其余显示 —"
+            note="前 50 名综合点数"
           />
           <StatCard
             label="WEEKS TO MILESTONE"
@@ -204,7 +202,7 @@ onMounted(() => {
             suffix="条"
             accent="violet"
             :meter="weeksCoverage"
-            :note="`${formatNumber(milestones.summary.events)} 条带日期突破事件中，可计算周数的比例 · 其余显示 —`"
+            :note="`${formatNumber(milestones.summary.events)} 条带日期突破事件中的周数样本占比`"
           />
         </div>
       </div>
@@ -219,7 +217,7 @@ onMounted(() => {
           link-label="查看 100 名"
         >
           <template #title>
-            冠军是一道<span class="cold-text">回旋</span>。
+            本周<span class="cold-text">冠军</span>
           </template>
           <template #description>
             {{ championLine }}
@@ -277,12 +275,10 @@ onMounted(() => {
           <div class="milestone-copy">
             <span class="eyebrow is-hot">MILESTONES / S2 COHORT</span>
             <h2 class="section-title">
-              破亿不是<br />
-              <span class="hot-text">一个瞬间</span>。
+              破亿<span class="hot-text">轨迹</span>
             </h2>
             <p class="section-lede">
-              官方文章写「チャートインN週目」时，我们记录官方明示周数；没有写时，才按统一 chart-in 规则计算。
-              不同 regime 不放在同一张速度表里。
+              官方明示周数优先收录；其余按统一 chart-in 规则计算。同一 regime、同一窗口的样本归入同一速度表。
             </p>
             <div class="milestone-total">
               <strong>{{ formatNumber(milestones.summary.songs) }}</strong>
@@ -302,7 +298,7 @@ onMounted(() => {
             </div>
             <MilestoneLadderList :events="featuredS2" />
             <p class="milestone-note">
-              S1 / S3 的样本在里程碑页独立成组。跨 regime 只做索引，不做速度比较。
+              S1 / S3 样本在里程碑页独立成组，各 regime 分别索引。
             </p>
           </div>
         </div>
@@ -314,12 +310,10 @@ onMounted(() => {
         <div class="method-lead">
           <span class="eyebrow">METHOD / 统计口径</span>
           <h2 class="section-title">
-            点数不是总分。<br />
-            <span class="cold-text">是轨迹。</span>
+            单曲<span class="cold-text">轨迹视角</span>
           </h2>
           <p class="section-lede">
-            Billboard JAPAN 只公开 Hot 100 前 50 名的综合点数。把 51–100 名补成 0，
-            再求和、算份额、做 HHI，都会把「未公开」误读成「零」。所以这个项目不做总点数。
+            综合点数沿单曲自身轨迹展开；首周指数用于呈现走势形状。同一窗口、同一 regime、覆盖率完整的样本归入同一对照图。
           </p>
           <RouterLink to="/methodology" class="link-arrow">
             阅读完整口径
@@ -331,18 +325,18 @@ onMounted(() => {
         <div class="method-cards">
           <article class="method-card">
             <span>01</span>
-            <h3>只做单曲轨迹</h3>
-            <p>每首歌的点数只与自己的过去比较；首周 = 100 的指数用于看形状，不用于跨歌手排名。</p>
+            <h3>单曲轨迹</h3>
+            <p>每首歌的点数对照自身历史轨迹；首周 = 100 指数呈现走势形状。</p>
           </article>
           <article class="method-card">
             <span>02</span>
-            <h3>cohort 才可横比</h3>
-            <p>同一窗口、同一 regime、点数覆盖率 100%、最多 12 首，才允许放在同一张图里。</p>
+            <h3>同组对照</h3>
+            <p>同一窗口、同一 regime、点数覆盖率 100%、最多 12 首，归入同一张对照图。</p>
           </article>
           <article class="method-card">
             <span>03</span>
-            <h3>周数分五种</h3>
-            <p>官方明示、突破周在榜、在榜周去重、日历跨度、发行起算。比较只用同一 family。</p>
+            <h3>五种周数口径</h3>
+            <p>官方明示、突破周在榜、在榜周去重、日历跨度、发行起算，同 family 内比较。</p>
           </article>
         </div>
       </div>
@@ -361,8 +355,7 @@ onMounted(() => {
           {{ chart.coverage.window_to }}）、{{ formatNumber(chartedSongCount) }} 首有轨迹单曲、{{
             formatNumber(milestones.summary.songs)
           }}
-          首官方里程碑索引，以及 {{ formatNumber(milestones.summary.events) }} 条带日期的突破事件。2008 年以来的更早周榜仍在补齐，
-          但不会改变这里的口径。
+          首官方里程碑索引，以及 {{ formatNumber(milestones.summary.events) }} 条带日期的突破事件。2008 年以来的更早周榜持续接入。
         </p>
         <RouterLink to="/charts" class="btn btn-primary">
           从本周开始
@@ -548,7 +541,7 @@ onMounted(() => {
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: rgba(5, 6, 10, 0.55);
+  background: var(--overlay);
   backdrop-filter: blur(10px);
   pointer-events: none;
 }
@@ -677,7 +670,7 @@ onMounted(() => {
   overflow: hidden;
   border-top: 1px solid var(--line-soft);
   border-bottom: 1px solid var(--line-soft);
-  background: rgba(7, 9, 16, 0.6);
+  background: var(--panel-2);
 }
 
 .ticker-track {
@@ -752,7 +745,7 @@ onMounted(() => {
 }
 
 .chart-row:hover {
-  background: rgba(232, 236, 244, 0.028);
+  background: var(--hover);
   padding-left: 14px;
 }
 
@@ -910,7 +903,7 @@ onMounted(() => {
   border-bottom: 1px solid var(--line-soft);
   background:
     radial-gradient(60% 80% at 80% 30%, rgba(53, 230, 255, 0.055), transparent 70%),
-    rgba(7, 9, 16, 0.4);
+    var(--panel-2);
 }
 
 .method-grid {

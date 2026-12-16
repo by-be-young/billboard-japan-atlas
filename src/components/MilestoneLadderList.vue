@@ -85,7 +85,7 @@ function tone(threshold: number) {
 }
 
 .ladder-row:hover {
-  background: rgba(232, 236, 244, 0.028);
+  background: var(--hover);
   padding-left: 10px;
 }
 
@@ -183,7 +183,7 @@ function tone(threshold: number) {
 
 .row-bar {
   height: 2px;
-  background: rgba(232, 236, 244, 0.08);
+  background: var(--track);
   overflow: hidden;
 }
 

@@ -71,7 +71,7 @@ const lastPoint = computed(() => [...points.value].reverse().find(Boolean) ?? nu
       :x2="width - pad"
       :y1="height - pad"
       :y2="height - pad"
-      stroke="rgba(232,236,244,.1)"
+      stroke="var(--line-strong)"
       stroke-width="1"
     />
     <path

@@ -459,7 +459,7 @@ onMounted(async () => {
   z-index: 1;
   top: 50%;
   left: 50%;
-  border: 1px solid rgba(232, 236, 244, 0.09);
+  border: 1px solid var(--line-soft);
   border-radius: 50%;
   pointer-events: none;
 }

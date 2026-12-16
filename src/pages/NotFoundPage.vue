@@ -15,14 +15,14 @@ onMounted(() => {
       <span class="core"></span>
     </div>
     <div class="container not-found-inner">
-      <span class="eyebrow is-hot">404 / OFF THE CHART</span>
+      <span class="eyebrow is-hot">404 / ATLAS</span>
       <p class="error-code">404</p>
       <h1 class="display-lg">
-        这条轨道<br />
-        <span class="cold-text">没有数据。</span>
+        未找到<br />
+        <span class="cold-text">页面</span>
       </h1>
       <p class="section-lede">
-        你访问的页面不在当前图谱里。可能链接有误，也可能它还没有被收进这版数据快照。
+        回到首页继续浏览图谱，或从周榜与里程碑索引挑选曲目。
       </p>
       <div class="hero-actions">
         <RouterLink to="/" class="btn btn-primary">回到首页</RouterLink>
@@ -57,7 +57,7 @@ onMounted(() => {
 
 .error-code {
   margin-top: 26px;
-  color: rgba(232, 236, 244, 0.055);
+  color: var(--chrome-700);
   font-family: var(--font-mono);
   font-size: clamp(100px, 22vw, 280px);
   font-weight: 600;
@@ -126,7 +126,7 @@ onMounted(() => {
   position: absolute;
   top: 50%;
   left: 50%;
-  border: 1px solid rgba(232, 236, 244, 0.09);
+  border: 1px solid var(--line-soft);
   border-radius: 50%;
   transform: translate(-50%, -50%);
 }
@@ -149,7 +149,7 @@ onMounted(() => {
   width: 52%;
   height: 52%;
   border-style: dashed;
-  border-color: rgba(232, 236, 244, 0.12);
+  border-color: var(--line-soft);
   animation: slow-spin 40s linear infinite;
 }
 

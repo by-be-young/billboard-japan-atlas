@@ -2,6 +2,26 @@
 
 本项目从设计阶段开始记录。格式参考 Keep a Changelog，版本遵循 SemVer。
 
+## [0.6.0] - 2026-12-16
+
+### Added
+
+- **日间模式成为默认主题**：`index.html` 内联启动脚本在首帧前读取 `localStorage['bb-atlas-theme']`（缺省 `light`），写入 `<html data-theme>` 并同步 `theme-color`；页头新增主题切换按钮，暗色选择持久化到下次访问。
+- 双套主题 token：`main.css` 提供 `:root`（日间）与 `:root[data-theme="dark"]`（暗色），新增 `--panel-2 / --overlay / --hover / --chip / --grid-line / --track / --thumb / --shadow / --text-gradient` 等语义 token，页面与组件硬编码颜色改为引用 token。
+- Three.js 场景日间舞台：`.hero-visual / .scene-wrap / .song-visual` 在日间模式下保留深色舞台底与辉光，加色混合的网格、粒子与发光元素在浅底上保持可读；场景材质与交互不变。
+- 文档 18：双主题与文案呈现优化；`.preview/smoke_v06.mjs`（39 项，桌面 + 移动）、`.preview/stage_v06.mjs`（日间 3D 舞台截图）。
+
+### Changed
+
+- **全站文案正向化**：移除边界、缺失与禁止类强调表述；空态与占位改为中性指引，占位统一显示 `—`；方法页只保留允许的口径分组。
+- **页面标题名词化**：Hero、区块与侧卡标题统一为名词性短语（如「流媒体里程碑索引」「周数事件库」「档位分布」「统计口径」「数据概览」）。
+- 版本号统一为 `0.6.0`（package.json、package-lock、页脚）。
+
+### Known limitations
+
+- 主 chunk 1,958.71 kB（gzip 364.54 kB）；三份 JSON 后续可改为运行时按需加载。
+- 2026-12-16 周报的 36 条事件待下期 Streaming Songs 周榜发布后重跑管线补全周数。
+
 ## [0.5.0] - 2026-12-16
 
 ### Added

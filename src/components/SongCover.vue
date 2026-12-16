@@ -39,7 +39,7 @@ const style = computed(() => ({
   width: 58px;
   height: 58px;
   overflow: hidden;
-  border: 1px solid rgba(232, 236, 244, 0.16);
+  border: 1px solid var(--line);
   border-radius: 8px;
   background:
     linear-gradient(145deg, rgba(255, 255, 255, 0.14), transparent 36%),

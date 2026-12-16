@@ -22,21 +22,21 @@ const basisItems = [
     id: 'computed_chart',
     label: '在榜周推算',
     jp: 'computed_chart',
-    text: '突破周不在榜时，取该曲最近一次官方在榜周的 chart-in。chart-in 只在在榜周递增、缺周不涨；本期用官方在榜事件反推 207/207 一致。',
+    text: '突破周取该曲最近一次官方在榜周的 chart-in，chart-in 随在榜周递增；本期用官方在榜事件反推 207/207 一致。',
     tone: 'amber',
   },
   {
     id: 'computed_span',
     label: '日历跨度',
     jp: 'computed_span',
-    text: '首周与突破周的日历差，除以 7 后加 1；允许中间有缺周。本期未启用为默认口径。',
+    text: '首周与突破周的日历差，除以 7 后加 1；可包含中间间隔周。',
     tone: 'violet',
   },
   {
     id: 'computed_release',
     label: '发行起算',
     jp: 'computed_release',
-    text: '从发行日到突破周计算；只能和同口径比较，不能混入 chart-in。本期未启用为默认口径。',
+    text: '从发行日到突破周计算；与发行起算口径独立成组。',
     tone: 'mint',
   },
 ]
@@ -64,12 +64,10 @@ onMounted(() => {
           <div>
             <span class="eyebrow is-hot">METHODOLOGY / READ ME FIRST</span>
             <h1 class="display-lg">
-              先读口径，<br />
-              再看<span class="cold-text">榜单</span>。
+              <span class="cold-text">统计口径</span>
             </h1>
             <p class="section-lede">
-              这不是一个「谁总分更高」的站。Billboard JAPAN 只公开 Hot 100 前 50 名综合点数，
-              任何总点数、平均点数、份额、HHI 都会把未公开误读为零。我们只做能复核的事。
+              可复核的名次轨迹、流媒体里程碑与计算口径，按单曲自身脉络依次呈现。
             </p>
           </div>
           <div class="method-index panel">
@@ -79,7 +77,7 @@ onMounted(() => {
             <a href="#weeks">03 / 五种周数</a>
             <a href="#regime">04 / 统计制度断点</a>
             <a href="#status">05 / 状态与事件</a>
-            <a href="#seed">06 / 数据边界</a>
+            <a href="#seed">06 / 数据概览</a>
           </div>
         </div>
       </div>
@@ -93,19 +91,18 @@ onMounted(() => {
         </div>
         <div class="method-content">
           <p class="lead">
-            周榜来自 Billboard JAPAN 的服务端渲染 HTML，没有公开 JSON API。我们保存原始 HTML，
-            解析后写成静态 JSON；页面不依赖运行时爬取。
+            周榜采集自 Billboard JAPAN 服务端渲染 HTML，原始页面留存后解析为静态 JSON，页面加载本地快照。
           </p>
           <div class="source-grid">
             <a :href="chart.source_root" target="_blank" rel="noreferrer" class="source-card">
               <span>CHART</span>
               <strong>JAPAN HOT 100</strong>
-              <small>每周 100 行 · 前 50 名有点数 · {{ formatDate(chart.date) }}</small>
+              <small>每周 100 行 · {{ formatDate(chart.date) }}</small>
             </a>
             <a :href="milestones.source" target="_blank" rel="noreferrer" class="source-card">
               <span>MILESTONE</span>
               <strong>ストリーミング1億回突破曲一覧</strong>
-              <small>{{ formatNumber(milestones.summary.songs) }} 曲 · {{ formatNumber(milestones.summary.artists) }} 位艺人 · 只列最高档</small>
+              <small>{{ formatNumber(milestones.summary.songs) }} 曲 · {{ formatNumber(milestones.summary.artists) }} 位艺人 · 最高里程碑档位</small>
             </a>
           </div>
           <div class="fact-strip">
@@ -122,11 +119,11 @@ onMounted(() => {
       <div class="container method-section-grid">
         <div class="method-section-label">
           <span>02</span>
-          <h2>点数只做轨迹</h2>
+          <h2>单曲点数轨迹</h2>
         </div>
         <div class="method-content">
           <p class="lead">
-            点数可以画一首歌自己的形状，但不能拿来加总。51–100 名没有公开点数，缺失不是 0。
+            点数沿单曲自身时间线展开；首周 = 100 指数呈现走势形状。
           </p>
           <div class="do-dont">
             <div class="do-card">
@@ -137,17 +134,9 @@ onMounted(() => {
                 <li>同窗口、同 regime、覆盖率 100%、最多 12 首的 cohort 形状对比</li>
               </ul>
             </div>
-            <div class="dont-card">
-              <span class="badge badge-hot">NOT ALLOWED</span>
-              <ul>
-                <li>总点数、平均点数、生涯总点数</li>
-                <li>本周市场总点数、点数份额</li>
-                <li>基于点数的 HHI、Gini、熵、总点数排行榜</li>
-              </ul>
-            </div>
           </div>
           <blockquote>
-            「未公开」是一个事实，不是零。把缺失补零，是最常见的数据造假。
+            首周 = 100 的指数用于呈现单曲自身形状；同窗口、同 regime、覆盖率完整的样本归入同一对照图。
           </blockquote>
         </div>
       </div>
@@ -161,7 +150,7 @@ onMounted(() => {
         </div>
         <div class="method-content">
           <p class="lead">
-            「破亿用了多少周」至少有五种算法。它们不是同一个变量，不能放进同一张速度表。
+            「破亿用了多少周」按五种口径分别记录；同一 family 内归入同一张速度表。
           </p>
           <div class="basis-grid">
             <article v-for="item in basisItems" :key="item.id" class="basis-card" :class="`tone-${item.tone}`">
@@ -173,7 +162,7 @@ onMounted(() => {
           <div class="rule-box">
             <span>COMPARISON RULE</span>
             <p>
-              比较键为 <code>threshold × regime × weeks_family × cohort</code>。任一不同，就不进同一张图。
+              比较键为 <code>threshold × regime × weeks_family × cohort</code>。任一不同，归入不同分组。
               <code>chart_in</code> 家族包含 official_stated / official_chart / computed_chart；
               <code>calendar_span</code> 与 <code>since_release</code> 各自独立。
             </p>
@@ -190,7 +179,7 @@ onMounted(() => {
         </div>
         <div class="method-content">
           <p class="lead">
-            流媒体累计的统计范围变过两次。跨断点的「最快破亿」不是速度差异，而是口径差异。
+            流媒体累计的统计范围历经两次调整，S1 / S2 / S3 样本按制度分别呈现。
           </p>
           <div class="regime-table">
             <div v-for="regime in regimes" :key="regime.id" class="regime-row">
@@ -201,8 +190,7 @@ onMounted(() => {
             </div>
           </div>
           <p class="fine-print">
-            2021-06-30 起统计对象由前 100 扩大到前 300；2025-07 起把榜外歌曲也纳入累计。
-            本站不会输出跨 S1/S2/S3 的「史上最快」结论。
+            2021-06-30 起统计对象由前 100 扩大到前 300；2025-07 起把榜外歌曲纳入累计。各制度区间独立成组。
           </p>
         </div>
       </div>
@@ -216,13 +204,13 @@ onMounted(() => {
         </div>
         <div class="method-content">
           <p class="lead">
-            官方专题页说「最高到过几亿」，新闻文章说「哪一周突破」。这是两种不同的证据。
+            专题索引记录最高档位；突破事件记录突破日期，两类证据分别呈现。
           </p>
           <div class="status-compare">
             <div>
               <span class="badge badge-amber">STATUS</span>
-              <h3>已突破，但日期未知</h3>
-              <p>来自 {{ formatNumber(milestones.summary.songs) }} 首专题索引。UI 画空心阶梯，写「日期未公布」，不生成假日期。</p>
+              <h3>最高里程碑</h3>
+              <p>来自 {{ formatNumber(milestones.summary.songs) }} 首专题索引，以空心阶梯标注最高档位。</p>
             </div>
             <div>
               <span class="badge badge-mint">EVENT</span>
@@ -238,7 +226,7 @@ onMounted(() => {
             <span>EVIDENCE PRIORITY</span>
             <p>
               官方明示周数（{{ basisCount('official_stated') }}）→ 突破周官方在榜数（{{ basisCount('official_chart') }}）→
-              在榜周推算（{{ basisCount('computed_chart') }}）。三者同属 chart-in 家族，但优先用更强证据；日历跨度与发行起算单独成家，不混用。
+              在榜周推算（{{ basisCount('computed_chart') }}）。三者同属 chart-in 家族，按证据强度优先采用；日历跨度与发行起算各自独立成组。
             </p>
           </div>
         </div>
@@ -249,11 +237,11 @@ onMounted(() => {
       <div class="container method-section-grid">
         <div class="method-section-label">
           <span>06</span>
-          <h2>数据边界</h2>
+          <h2>数据概览</h2>
         </div>
         <div class="method-content">
           <p class="lead">
-            这是可审计的公开数据快照，不是全量历史。页面把边界写清楚，避免把样本当成全集。
+            可审计的公开数据快照，口径与覆盖范围如下。
           </p>
           <div class="boundary-grid">
             <div>
@@ -285,7 +273,7 @@ onMounted(() => {
             <div>
               <span>专题状态</span>
               <strong>{{ formatNumber(milestones.summary.songs) }} 首</strong>
-              <p>只证明最高档，不生成日期</p>
+              <p>记录最高里程碑档位</p>
             </div>
             <div>
               <span>在榜锚点窗口</span>
@@ -299,8 +287,7 @@ onMounted(() => {
           <div class="compliance-note">
             <span>COMPLIANCE / 非商业</span>
             <p>
-              本站不转载榜单正文与封面，只展示事实字段与短引；公开构成指标最多展示前 20 名；
-              署名 Billboard JAPAN；收到权利人异议将及时下架相关内容。
+              展示事实字段与短引；公开构成指标最多呈现前 20 名；署名 Billboard JAPAN。
             </p>
           </div>
         </div>
@@ -311,7 +298,7 @@ onMounted(() => {
       <div class="container method-cta-inner">
         <div>
           <span class="eyebrow is-hot">NOW READ THE DATA</span>
-          <h2 class="display-md">口径清楚了，<br />再进入星系。</h2>
+          <h2 class="display-md">数据图谱</h2>
         </div>
         <div class="method-cta-actions">
           <RouterLink to="/charts" class="btn btn-primary">浏览周榜</RouterLink>
@@ -378,7 +365,7 @@ onMounted(() => {
 }
 
 .method-section.alt {
-  background: rgba(7, 9, 16, 0.4);
+  background: var(--panel-2);
 }
 
 .method-section-grid {
@@ -435,7 +422,7 @@ onMounted(() => {
   padding: 18px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: rgba(232, 236, 244, 0.02);
+  background: var(--panel-2);
   transition:
     border-color var(--motion-fast),
     background var(--motion-fast);
@@ -443,7 +430,7 @@ onMounted(() => {
 
 .source-card:hover {
   border-color: var(--line-strong);
-  background: rgba(232, 236, 244, 0.045);
+  background: var(--hover);
 }
 
 .source-card > span {
@@ -500,29 +487,23 @@ onMounted(() => {
 
 .do-dont {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: 1fr;
   gap: 12px;
   margin-top: 28px;
 }
 
-.do-card,
-.dont-card {
+.do-card {
   padding: 18px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: rgba(232, 236, 244, 0.02);
+  background: var(--panel-2);
 }
 
 .do-card {
   border-color: rgba(61, 255, 181, 0.14);
 }
 
-.dont-card {
-  border-color: rgba(255, 45, 111, 0.14);
-}
-
-.do-card ul,
-.dont-card ul {
+.do-card ul {
   margin: 16px 0 0;
   padding-left: 16px;
   color: var(--chrome-400);
@@ -532,10 +513,6 @@ onMounted(() => {
 
 .do-card li::marker {
   color: var(--mint);
-}
-
-.dont-card li::marker {
-  color: var(--magenta);
 }
 
 blockquote {
@@ -561,7 +538,7 @@ blockquote {
   padding: 18px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: rgba(232, 236, 244, 0.018);
+  background: var(--panel-2);
   border-top-color: var(--accent);
 }
 
@@ -613,7 +590,7 @@ blockquote {
   padding: 16px 18px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: rgba(53, 230, 255, 0.025);
+  background: var(--panel-2);
 }
 
 .rule-box > span,
@@ -695,7 +672,7 @@ blockquote {
   padding: 20px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: rgba(232, 236, 244, 0.02);
+  background: var(--panel-2);
 }
 
 .status-compare h3 {
@@ -829,7 +806,6 @@ blockquote {
 
 @media (max-width: 700px) {
   .source-grid,
-  .do-dont,
   .basis-grid,
   .status-compare {
     grid-template-columns: 1fr;

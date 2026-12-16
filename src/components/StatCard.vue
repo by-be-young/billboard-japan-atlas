@@ -38,7 +38,7 @@ withDefaults(
   padding: 22px 22px 20px;
   border: 1px solid var(--line);
   border-radius: 16px;
-  background: linear-gradient(145deg, rgba(20, 24, 36, 0.55), rgba(7, 9, 16, 0.6));
+  background: linear-gradient(145deg, var(--panel-2), var(--panel-solid));
   overflow: hidden;
 }
 
@@ -118,7 +118,7 @@ withDefaults(
 .stat-meter {
   height: 2px;
   margin-top: 22px;
-  background: rgba(232, 236, 244, 0.08);
+  background: var(--track);
   overflow: hidden;
 }
 

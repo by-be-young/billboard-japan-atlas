@@ -108,7 +108,7 @@ export const regimeMeta = {
   S3: {
     label: 'S3 · 2025.07—',
     scope: 'Top 300 + 榜外回溯',
-    note: '榜外歌曲也纳入累计，和其他 regime 不可直接比较。',
+    note: '榜外歌曲也纳入累计，按 S3 口径归入同档比较。',
   },
 } as const
 

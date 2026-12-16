@@ -8,6 +8,20 @@ const emit = defineEmits<{ openSearch: [] }>()
 const route = useRoute()
 const scrolled = ref(false)
 const menuOpen = ref(false)
+const theme = ref(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
+
+function toggleTheme() {
+  const next = theme.value === 'dark' ? 'light' : 'dark'
+  theme.value = next
+  document.documentElement.dataset.theme = next
+  try {
+    localStorage.setItem('bb-atlas-theme', next)
+  } catch {
+    /* ignore */
+  }
+  const meta = document.querySelector('meta[name="theme-color"]')
+  if (meta) meta.setAttribute('content', next === 'dark' ? '#05060a' : '#f3f1f7')
+}
 
 const links = [
   { to: '/', label: '首页', en: 'Index' },
@@ -75,6 +89,30 @@ onBeforeUnmount(() => {
           <i></i>
           <span>DATA {{ formatDate(chart.date) }}</span>
         </span>
+        <button
+          class="theme-toggle"
+          type="button"
+          :aria-label="theme === 'dark' ? '切换日间模式' : '切换夜间模式'"
+          @click="toggleTheme"
+        >
+          <svg v-if="theme === 'dark'" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.6" />
+            <path
+              d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+            />
+          </svg>
+          <svg v-else viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M20.4 14.2A8.5 8.5 0 0 1 9.8 3.6a8.5 8.5 0 1 0 10.6 10.6Z"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
         <button class="search-trigger" type="button" @click="emit('openSearch')">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.6" />
@@ -136,7 +174,7 @@ onBeforeUnmount(() => {
 
 .site-header.is-scrolled {
   border-bottom-color: var(--line-soft);
-  background: rgba(5, 6, 10, 0.72);
+  background: var(--overlay);
   backdrop-filter: blur(22px) saturate(130%);
 }
 
@@ -162,7 +200,7 @@ onBeforeUnmount(() => {
   height: 38px;
   border-radius: 50%;
   background: radial-gradient(circle at 34% 28%, rgba(255, 255, 255, 0.2), transparent 35%);
-  border: 1px solid rgba(232, 236, 244, 0.16);
+  border: 1px solid var(--line-strong);
   transform: rotate(-18deg);
 }
 
@@ -256,11 +294,11 @@ onBeforeUnmount(() => {
 
 .nav-link:hover {
   color: var(--chrome-100);
-  background: rgba(232, 236, 244, 0.035);
+  background: var(--hover);
 }
 
 .nav-link.active {
-  color: #fff;
+  color: var(--chrome-100);
 }
 
 .nav-link.active::after {
@@ -310,7 +348,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--line);
   border-radius: 999px;
   color: var(--chrome-300, var(--chrome-200));
-  background: rgba(232, 236, 244, 0.025);
+  background: var(--panel-2);
   transition:
     border-color var(--motion-fast),
     background var(--motion-fast);
@@ -318,7 +356,7 @@ onBeforeUnmount(() => {
 
 .search-trigger:hover {
   border-color: var(--line-strong);
-  background: rgba(232, 236, 244, 0.06);
+  background: var(--hover);
 }
 
 .search-trigger svg {
@@ -342,6 +380,32 @@ onBeforeUnmount(() => {
   font-family: var(--font-mono);
   font-size: 9px;
   line-height: 1;
+}
+
+.theme-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  color: var(--chrome-300, var(--chrome-200));
+  background: var(--panel-2);
+  transition:
+    border-color var(--motion-fast),
+    background var(--motion-fast),
+    color var(--motion-fast);
+}
+
+.theme-toggle:hover {
+  border-color: var(--line-strong);
+  background: var(--hover);
+  color: var(--chrome-100);
+}
+
+.theme-toggle svg {
+  width: 16px;
+  height: 16px;
 }
 
 .menu-toggle {
@@ -411,7 +475,7 @@ onBeforeUnmount(() => {
     display: block;
     padding: 6px 20px 24px;
     border-top: 1px solid var(--line-soft);
-    background: rgba(5, 6, 10, 0.94);
+    background: var(--overlay);
     backdrop-filter: blur(24px);
   }
 
@@ -426,7 +490,7 @@ onBeforeUnmount(() => {
   }
 
   .mobile-link.active {
-    color: #fff;
+    color: var(--chrome-100);
   }
 
   .mobile-index {

@@ -101,7 +101,7 @@ function onMove(event: MouseEvent) {
             :x2="width - pad.right"
             :y1="pad.top + ((rank - 1) / 99) * innerHeight"
             :y2="pad.top + ((rank - 1) / 99) * innerHeight"
-            stroke="rgba(232,236,244,.1)"
+            stroke="var(--line-strong)"
             stroke-dasharray="2 7"
           />
           <text
@@ -138,7 +138,7 @@ function onMove(event: MouseEvent) {
             stroke="#ff2d6f"
             stroke-opacity=".35"
           />
-          <circle :cx="point.x" :cy="point.y" r="3.2" fill="#e8ecf4" />
+          <circle :cx="point.x" :cy="point.y" r="3.2" fill="var(--chrome-100)" />
           <circle :cx="point.x" :cy="point.y" r="6" fill="#35e6ff" fill-opacity=".12" />
         </template>
       </g>
@@ -177,7 +177,7 @@ function onMove(event: MouseEvent) {
         />
         <circle :cx="activePoint.x" :cy="activePoint.y" r="4.5" fill="#35e6ff" />
         <g :transform="`translate(${Math.min(activePoint.x + 12, width - 150)}, ${Math.max(activePoint.y - 42, 8)})`">
-          <rect width="132" height="38" rx="6" fill="rgba(7,9,16,.94)" stroke="rgba(232,236,244,.16)" />
+          <rect width="132" height="38" rx="6" fill="var(--overlay)" stroke="var(--line)" />
           <text x="10" y="15" class="tooltip-date">{{ formatDate(dates[activePoint.index]) }}</text>
           <text x="10" y="30" class="tooltip-value">RANK #{{ activePoint.rank }}</text>
         </g>

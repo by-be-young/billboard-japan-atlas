@@ -204,8 +204,8 @@ onBeforeUnmount(() => {
           </div>
 
           <div v-if="!results.length" class="palette-empty">
-            <span>NO SIGNAL</span>
-            <p>没有找到匹配的曲目。试试更短的曲名或歌手名。</p>
+            <span>EMPTY RESULT</span>
+            <p>换更短的曲名或歌手名继续检索。</p>
           </div>
 
           <div class="palette-foot">
@@ -228,7 +228,7 @@ onBeforeUnmount(() => {
   align-items: flex-start;
   justify-content: center;
   padding: min(16vh, 140px) 20px 40px;
-  background: rgba(3, 4, 8, 0.72);
+  background: var(--overlay);
   backdrop-filter: blur(14px);
 }
 
@@ -237,15 +237,13 @@ onBeforeUnmount(() => {
   max-height: min(72vh, 720px);
   display: flex;
   flex-direction: column;
-  border: 1px solid rgba(232, 236, 244, 0.16);
+  border: 1px solid var(--line);
   border-radius: 18px;
-  background:
-    linear-gradient(155deg, rgba(24, 29, 43, 0.96), rgba(7, 9, 16, 0.98)),
-    var(--ink-900);
+  background: var(--panel-solid);
   box-shadow:
-    0 40px 120px rgba(0, 0, 0, 0.72),
+    var(--shadow),
     0 0 0 1px rgba(53, 230, 255, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    inset 0 1px 0 rgba(255, 255, 255, 0.045);
   overflow: hidden;
 }
 
@@ -329,8 +327,8 @@ kbd {
 }
 
 .palette-item.active {
-  background: rgba(53, 230, 255, 0.07);
-  color: #fff;
+  background: rgba(10, 167, 199, 0.1);
+  color: var(--chrome-100);
 }
 
 .item-index {
