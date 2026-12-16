@@ -1,4 +1,6 @@
+import archiveJson from '@/data/hot100_archive.json'
 import { chart, songMap } from './data'
+import type { Hot100ArchiveData } from './types'
 
 export interface WeekEntry {
   rank: number
@@ -33,7 +35,8 @@ export interface WeekChart {
 }
 
 const pulseByDate = new Map(chart.weekly.map((pulse) => [pulse.date, pulse]))
-const archive = chart.archive
+/** Separate JSON (schema 1) so the 259-week archive stays out of the main chunk. */
+const archive = archiveJson as unknown as Hot100ArchiveData
 
 /**
  * Every Hot 100 week in the window, reconstructed from the official per-week

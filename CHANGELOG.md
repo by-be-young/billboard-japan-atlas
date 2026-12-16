@@ -2,6 +2,31 @@
 
 本项目从设计阶段开始记录。格式参考 Keep a Changelog，版本遵循 SemVer。
 
+## [0.8.0] - 2026-12-16
+
+### Added
+
+- **Hot 100 历史归档回溯至 2022-01-05**：窗口 103 → **259 周**（2022-01-05 → 2026-12-16），与 Streaming Songs 同窗、无缺口；259 周 × 100 行官方逐周数据（名次 / 点数 / 上期排位 / 官方 NEW / chart-in）全部入归档，259/259 周均有 50 行点数。
+- **`hot100_archive.json`（schema 1，622,692 B）**：逐周归档从 `chart.json` 拆出为独立文件（`{ schema, dates, song_ids, weeks }`），仅由 `archive.ts` 引入并随 `/charts` 懒加载（`ChartsPage-*.js` 635.68 kB / gzip 204.42 kB），首屏不下载。
+- 数据快照：Hot 100 有轨迹单曲 1,397 → **2,931 首**（25,900 行在榜记录）；`songs.json` 2,243 → **3,546 首**（615 首仅状态/事件）；双榜在榜 1,421 首；148 首冠军曲（アイドル / YOASOBI 22 周、Bling-Bang-Bang-Born / Creepy Nuts 19 周、IRIS OUT / 米津玄師 14 周）；窗口满勤 259 周：点描の唄、水平線、怪獣の花唄。
+- 文档 20；`.preview/prefetch_hot100.py`（并行补抓 + 单页校验）；`.preview/smoke_v08.mjs`（65 项全部通过）。
+
+### Changed
+
+- `scripts/fetch_seed_data.py`：`WINDOW_START = "2022-01-05"`；`chart.json` 升 **schema 3**（移除 `archive` 字段）；新增写出 `hot100_archive.json`。
+- `src/lib/types.ts`：`ChartData` 去掉 `archive`，新增 `Hot100ArchiveData`；`src/lib/archive.ts` 改为直接引入 `hot100_archive.json`。
+- 周榜页 259 根周轨道、`#/charts?week=2022-01-05` 深链第 1 周（一途 / King Gnu）；单曲页 Hot 100 轨迹横轴 259 周（怪獣の花唄 259 行周记录）；首页 / 页眉 / 页脚 / 方法页周数与 2,931 首有轨迹单曲自动更新。
+- 版本号统一为 `0.8.0`（package.json、package-lock、页脚）。
+
+### Data notes
+
+- 官方并列页 `2023-11-22` 两首 #69（ハッピーエンド、向日葵）并跳过 #70，按官方原值保留；次日官方「前回」对其中一首写 70，属官网原值差异，不改写。
+- 810 条里程碑事件 / 507 条可算周数 / 303 条待补全保持不变；全部事件 `song_id` 落在 `songs.json`。
+
+### Known limitations
+
+- 主 chunk `index-*.js` 2,705.69 kB（gzip 457.13 kB）仍超 1200 kB 警告线，主要来自 `songs.json`（1,859,152 B）；后续可把 `songs.json` 也改为按需加载。
+
 ## [0.7.0] - 2026-12-16
 
 ### Added

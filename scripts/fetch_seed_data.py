@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """Build the static dataset for J-Chart Atlas from public Billboard JAPAN pages.
 
-v0.4 pipeline (no backend, auditable, cache-first):
+v0.8 pipeline (no backend, auditable, cache-first):
 
 1. Hot 100 weekly charts
    - Starts at the newest chart (no query params) and walks backwards through
-     the official "＜ LastWeek" link until the window start (2025-01-01).
+     the official "＜ LastWeek" link until the window start (2022-01-05),
+     covering the same 259-week window as the Streaming Songs archive.
    - Every raw HTML page is cached under .cache/billboard/hot100_<date>.html.
 
 2. Streaming milestone events
-   - Weekly survey articles ("ストリーミングまとめ", 2024-07-31 →) are pulled
-     from the site-wide news search JSON endpoint and parsed into events:
+   - Weekly survey articles ("ストリーミングまとめ") are pulled from the
+     site-wide news search JSON endpoint and parsed into events:
      (chart date, threshold, artist, title, release date).
    - Chart date is taken from the "集計期間" line (period end + 3 days =
      Wednesday). Fallbacks: explicit "YYYY年M月D日公開" or publication date.
@@ -20,21 +21,23 @@ v0.4 pipeline (no backend, auditable, cache-first):
                              read the official "チャートイン：N"
        c. computed_chart   — the song is not on that week's chart, but has an
                              official chart-in anchor within the contiguous
-                             Streaming Songs window (2024-07-31 → 2026-12-09).
+                             Streaming Songs window (2022-01-05 → 2026-12-16).
                              chart-in only advances on weeks on chart, so the
                              value at the last charted week before the event is
                              the chart-in at the milestone week. Validated on
                              every official_chart event that has a prior
-                             appearance (207/207 matched in this build).
+                             appearance.
        d. unresolved       — no Streaming Songs record before the event, or the
-                             chart week itself is not published yet (2026-12-16).
+                             chart week itself is not published yet.
    - The same anchor identity verifies official_chart rows against their
      previous appearance; any mismatch aborts the build.
 
 3. Outputs (src/data/*.json, compact):
-   - chart.json      latest Hot 100 week + 102-week sparkline + weekly pulse
-   - songs.json      sparse per-song trajectories + aggregates (schema 2)
-   - milestones.json 1,050 status rows, 13 featured events, ~800 dated events
+   - chart.json            latest Hot 100 week, sparkline, weekly pulse (schema 3)
+   - hot100_archive.json   every Hot 100 week in the window, official fields
+   - streaming.json        every Streaming Songs week in the window (schema 1)
+   - songs.json            sparse per-song trajectories + aggregates (schema 2)
+   - milestones.json       1,050 status rows, 13 featured events, dated events
 
 Run:
     python scripts/fetch_seed_data.py
@@ -76,7 +79,7 @@ SEARCH_URL = (
 )
 SPECIAL_URL = "https://www.billboard-japan.com/special/detail/5087"
 
-WINDOW_START = "2025-01-01"  # oldest Hot 100 week kept in the window (inclusive)
+WINDOW_START = "2022-01-05"  # oldest Hot 100 week kept in the window (inclusive)
 WINDOW_END = "2026-12-16"  # newest Hot 100 week pinned for this release (the site is a snapshot)
 STREAMING_START = "2022-01-05"  # contiguous Streaming Songs coverage start (archive window)
 STREAMING_END = "2026-12-16"  # newest Streaming Songs week
@@ -1436,7 +1439,7 @@ def main() -> None:
     }
 
     chart_payload = {
-        "schema": 2,
+        "schema": 3,
         "chart": "hot100",
         "chart_label": "JAPAN HOT 100",
         "date": latest["date"],
@@ -1460,11 +1463,13 @@ def main() -> None:
             "turnover": round(new_count / 100, 3),
         },
         "weekly": weekly_pulse,
-        "archive": archive,
         "entries": latest["entries"],
     }
     print("5/5 writing JSON")
     write_json("chart.json", chart_payload)
+    # v0.8: the full per-week archive lives in its own lazy-loaded file so the
+    # 259-week Hot 100 archive never enters the main bundle.
+    write_json("hot100_archive.json", {"schema": 1, **archive})
     write_json("streaming.json", streaming_payload)
 
     # ---- songs.json ------------------------------------------------------

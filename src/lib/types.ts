@@ -51,6 +51,11 @@ export interface ChartArchive {
   weeks: ArchiveRow[][]
 }
 
+/** Lazy-loaded Hot 100 archive file (src/data/hot100_archive.json, schema 1). */
+export interface Hot100ArchiveData extends ChartArchive {
+  schema: number
+}
+
 export interface ChartData {
   schema: number
   chart: string
@@ -76,7 +81,6 @@ export interface ChartData {
     turnover: number
   }
   weekly: WeeklyPulse[]
-  archive: ChartArchive
   entries: ChartEntry[]
 }
 
