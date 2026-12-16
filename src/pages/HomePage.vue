@@ -133,8 +133,8 @@ onMounted(() => {
           <strong>{{ chart.coverage.entries }}</strong>
         </div>
         <div class="hero-stat">
-          <span>POINTS PUBLISHED</span>
-          <strong>{{ chart.coverage.points_published }}<small>/100</small></strong>
+          <span>POINTS TRACKED</span>
+          <strong>{{ chart.coverage.points_published }}</strong>
         </div>
         <div class="hero-scroll">
           <span>↓</span>
@@ -189,12 +189,11 @@ onMounted(() => {
             note="上周 Top 10 仍在 Top 10 的席位"
           />
           <StatCard
-            label="POINTS COVERAGE"
+            label="POINTS TRACKED"
             :value="chart.coverage.points_published"
-            suffix="/ 100"
             accent="amber"
             :meter="chart.coverage.points_ratio * 100"
-            note="前 50 名综合点数"
+            note="综合点数随单曲轨迹展开"
           />
           <StatCard
             label="WEEKS TO MILESTONE"

@@ -226,9 +226,9 @@ watchEffect(() => {
             <small>席留存</small>
           </div>
           <div class="summary-item">
-            <span>POINTS COVERAGE</span>
-            <strong>{{ week.points_published }}<small>/100</small></strong>
-            <small>组公开</small>
+            <span>POINTS TRACKED</span>
+            <strong>{{ week.points_published }}</strong>
+            <small>有点数曲目</small>
           </div>
           <div class="coverage-bar">
             <span>0</span>

@@ -210,8 +210,8 @@ onMounted(() => {
           <div class="trajectory-divider"></div>
           <PointsTrace :dates="song?.dates ?? []" :points="song?.points ?? []" />
           <div class="trajectory-foot">
-            <span>POINTS COVERAGE {{ song?.points_available_weeks ?? 0 }} / {{ weekRows.length }} CHART WEEKS</span>
-            <span>官方公开点数</span>
+            <span>POINTS TRACKED · {{ song?.points_available_weeks ?? 0 }} / {{ weekRows.length }} WEEKS</span>
+            <span>自身轨迹点数周</span>
           </div>
         </div>
       </div>

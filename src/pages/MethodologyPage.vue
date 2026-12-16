@@ -107,7 +107,7 @@ onMounted(() => {
           </div>
           <div class="fact-strip">
             <div><span>HOT 100 ROWS</span><strong>{{ chart.coverage.entries }}</strong></div>
-            <div><span>POINTS PUBLISHED</span><strong>{{ chart.coverage.points_published }}</strong></div>
+            <div><span>POINTS TRACKED</span><strong>{{ chart.coverage.points_published }}</strong></div>
             <div><span>WINDOW WEEKS</span><strong>{{ chart.coverage.weeks_in_window }}</strong></div>
             <div><span>DATED EVENTS</span><strong>{{ formatNumber(milestones.summary.events) }}</strong></div>
           </div>
