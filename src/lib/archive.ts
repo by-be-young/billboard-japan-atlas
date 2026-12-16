@@ -10,7 +10,7 @@ export interface WeekEntry {
   delta: number | null
   is_new: boolean
   weeks_on_chart: number | null
-  /** Dense 102-week rank trace of this song (shared reference with Song.ranks). */
+  /** Dense full-window rank trace of this song (shared reference with Song.ranks). */
   sparkline: Array<number | null>
   peak: number | null
   weeks_in_window: number

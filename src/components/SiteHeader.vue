@@ -25,7 +25,8 @@ function toggleTheme() {
 
 const links = [
   { to: '/', label: '首页', en: 'Index' },
-  { to: '/charts', label: '周榜', en: 'Charts' },
+  { to: '/charts', label: '周榜', en: 'Hot 100' },
+  { to: '/streaming', label: '流媒榜', en: 'Streaming' },
   { to: '/milestones', label: '里程碑', en: 'Milestones' },
   { to: '/methodology', label: '方法', en: 'Method' },
 ]

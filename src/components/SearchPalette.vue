@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import SongCover from './SongCover.vue'
 import { chart, milestones, songList } from '@/lib/data'
@@ -18,8 +18,34 @@ interface SearchEntry {
   title: string
   artist: string
   rank: number | null
+  peak?: number | null
   status: number | null
   hasHistory: boolean
+}
+
+/** Streaming Songs songs — loaded on demand so the archive stays out of the main chunk. */
+const streamingEntries = shallowRef<SearchEntry[]>([])
+let streamingLoaded = false
+
+function loadStreamingEntries() {
+  if (streamingLoaded) return
+  streamingLoaded = true
+  void import('@/lib/streaming')
+    .then((mod) => {
+      const { streaming } = mod
+      streamingEntries.value = Object.entries(streaming.songs).map(([id, fact]) => ({
+        id,
+        title: fact.title,
+        artist: fact.artist,
+        rank: fact.last_date === streaming.date ? fact.latest_rank : null,
+        peak: fact.peak,
+        status: null,
+        hasHistory: false,
+      }))
+    })
+    .catch(() => {
+      streamingLoaded = false
+    })
 }
 
 const entries = computed<SearchEntry[]>(() => {
@@ -46,6 +72,13 @@ const entries = computed<SearchEntry[]>(() => {
       })
     }
   }
+  for (const item of streamingEntries.value) {
+    const existing = map.get(item.id)
+    if (!existing) map.set(item.id, item)
+    else if (existing.rank === null && item.rank !== null) {
+      map.set(item.id, { ...existing, rank: item.rank, peak: item.peak })
+    }
+  }
   return Array.from(map.values())
 })
 
@@ -53,8 +86,8 @@ function normalize(value: string) {
   return value.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
 }
 
-const defaultEntries = computed(() => {
-  const chartEntries = chart.entries.slice(0, 5).map((entry) => ({
+const defaultEntries = computed<SearchEntry[]>(() => {
+  const chartEntries: SearchEntry[] = chart.entries.slice(0, 5).map((entry) => ({
     id: entry.id,
     title: entry.title,
     artist: entry.artist,
@@ -62,7 +95,7 @@ const defaultEntries = computed(() => {
     status: null,
     hasHistory: true,
   }))
-  const featured = milestones.featured.slice(0, 3).map((event) => ({
+  const featured: SearchEntry[] = milestones.featured.slice(0, 3).map((event) => ({
     id: event.song_id,
     title: event.title,
     artist: event.artist,
@@ -93,6 +126,7 @@ watch(
   () => props.open,
   async (open) => {
     if (open) {
+      loadStreamingEntries()
       previousOverflow = document.body.style.overflow
       document.body.style.overflow = 'hidden'
       query.value = ''
@@ -192,6 +226,10 @@ onBeforeUnmount(() => {
               <span v-if="entry.rank" class="item-meta">
                 <small>RANK</small>
                 <strong>#{{ entry.rank }}</strong>
+              </span>
+              <span v-else-if="entry.peak" class="item-meta">
+                <small>PEAK</small>
+                <strong>#{{ entry.peak }}</strong>
               </span>
               <span v-else-if="entry.status" class="item-meta is-status">
                 <small>STREAM</small>

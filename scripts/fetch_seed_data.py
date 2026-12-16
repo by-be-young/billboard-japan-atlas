@@ -77,9 +77,9 @@ SEARCH_URL = (
 SPECIAL_URL = "https://www.billboard-japan.com/special/detail/5087"
 
 WINDOW_START = "2025-01-01"  # oldest Hot 100 week kept in the window (inclusive)
-WINDOW_END = "2026-12-09"  # newest Hot 100 week pinned for this release (the site is a snapshot)
-STREAMING_START = "2024-07-31"  # contiguous Streaming Songs coverage start
-STREAMING_END = "2026-12-09"  # newest Streaming Songs week used for lookups
+WINDOW_END = "2026-12-16"  # newest Hot 100 week pinned for this release (the site is a snapshot)
+STREAMING_START = "2022-01-05"  # contiguous Streaming Songs coverage start (archive window)
+STREAMING_END = "2026-12-16"  # newest Streaming Songs week
 SUMMARY_KEYWORD = "ストリーミングまとめ"
 
 
@@ -442,7 +442,7 @@ def parse_summary_events(articles: list[dict[str, Any]]) -> list[dict[str, Any]]
 
 
 # --------------------------------------------------------------------------
-# Streaming Songs weekly charts (2018 anchor window: 2024-07-31 → 2026-12-09)
+# Streaming Songs weekly charts (archive window: STREAMING_START → STREAMING_END)
 # --------------------------------------------------------------------------
 def parse_streaming_chart(page: str) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
@@ -459,16 +459,53 @@ def parse_streaming_chart(page: str) -> list[dict[str, Any]]:
             r'<p class="artist_name">(.*?)</p>', block, flags=re.S
         )
         weeks_match = re.search(r"チャートイン：(\d+)", block)
+        prev_match = re.search(r"前回：(\d+)", block)
         rows.append(
             {
                 "rank": rank,
                 "title": plain(title_match.group(1)) if title_match else "",
                 "artist": plain(artist_match.group(1)) if artist_match else "",
                 "weeks": int(weeks_match.group(1)) if weeks_match else None,
+                "previous_rank": int(prev_match.group(1)) if prev_match else None,
+                "is_new": 'class="new"' in block,
             }
         )
     rows.sort(key=lambda item: item["rank"])
     return rows
+
+
+def streaming_page_url(date: str) -> str:
+    """Historical Streaming Songs page URL (selector = chart Wednesday + 5 days)."""
+    selector = date_cls.fromisoformat(date) + timedelta(days=5)
+    return (
+        f"{STREAMING_URL}&year={selector.year}"
+        f"&month={selector.month:02d}&day={selector.day:02d}"
+    )
+
+
+def fetch_streaming_window() -> None:
+    """Fetch every missing Streaming Songs week page into the cache."""
+    CACHE.mkdir(parents=True, exist_ok=True)
+    cursor = date_cls.fromisoformat(STREAMING_START)
+    last = date_cls.fromisoformat(STREAMING_END)
+    fetched = 0
+    while cursor <= last:
+        date = cursor.isoformat()
+        path = CACHE / f"stsongs_{date}.html"
+        if not (path.exists() and path.stat().st_size > 20_000):
+            url = streaming_page_url(date)
+            page = fetch(url, f"stsongs_{date}.html", pause=0.6)
+            page_date = re.search(r"(\d{4})/(\d{2})/(\d{2}) 公開", page)
+            if page_date and "-".join(page_date.groups()) != date:
+                raise RuntimeError(
+                    f"Streaming selector {url} returned chart date "
+                    f"{'-'.join(page_date.groups())}, expected {date}"
+                )
+            fetched += 1
+            if fetched % 20 == 0:
+                print(f"  Streaming Songs: fetched {fetched} new weeks (through {date})")
+        cursor += timedelta(days=7)
+    print(f"  Streaming Songs cache: {fetched} new week pages fetched")
 
 
 def load_streaming_charts() -> dict[str, list[dict[str, Any]]]:
@@ -503,6 +540,191 @@ def load_streaming_charts() -> dict[str, list[dict[str, Any]]]:
     if missing:
         raise RuntimeError(f"Streaming Songs window is not contiguous: {missing[:10]}")
     return charts
+
+
+def build_streaming_payload(
+    charts: dict[str, list[dict[str, Any]]], generated_at: str
+) -> dict[str, Any]:
+    """Compact Streaming Songs archive + per-song window facts.
+
+    Every value comes from the official weekly page: rank, previous rank
+    (前回：- → null, flagged new), and cumulative chart-in weeks.
+    Row = [songIndex, rank, previous_rank|null, is_new(0/1), weeks_on_chart|null].
+    """
+    dates = sorted(charts)
+    song_ids: list[str] = []
+    song_index: dict[str, int] = {}
+    song_meta: dict[str, dict[str, str]] = {}
+    stats: dict[str, dict[str, Any]] = {}
+    weeks_out: list[list[list[int | None]]] = []
+    weekly: list[dict[str, Any]] = []
+    entries_by_week: list[list[dict[str, Any]]] = []
+
+    prev_ids: set[str] | None = None
+    prev_top10: set[str] | None = None
+
+    for week_idx, date in enumerate(dates):
+        rows = sorted(charts[date], key=lambda item: item["rank"])
+        if len(rows) != 100:
+            raise ValueError(f"Streaming Songs week {date} has {len(rows)} rows")
+        week_rows: list[list[int | None]] = []
+        week_entries: list[dict[str, Any]] = []
+        seen_this_week: set[str] = set()
+
+        for row in rows:
+            sid = song_id(row["title"], row["artist"])
+            idx = song_index.get(sid)
+            if idx is None:
+                idx = len(song_ids)
+                song_index[sid] = idx
+                song_ids.append(sid)
+            song_meta.setdefault(
+                sid, {"title": row["title"], "artist": row["artist"]}
+            )
+            week_rows.append(
+                [
+                    idx,
+                    row["rank"],
+                    row["previous_rank"],
+                    1 if row["is_new"] else 0,
+                    row["weeks"],
+                ]
+            )
+            week_entries.append(
+                {
+                    "rank": row["rank"],
+                    "id": sid,
+                    "title": row["title"],
+                    "artist": row["artist"],
+                    "previous_rank": row["previous_rank"],
+                    "is_new": bool(row["is_new"]),
+                    "weeks_on_chart": row["weeks"],
+                }
+            )
+            if sid in seen_this_week:
+                continue
+            seen_this_week.add(sid)
+            st = stats.get(sid)
+            if st is None:
+                st = {
+                    "peak": row["rank"],
+                    "peak_date": date,
+                    "first_date": date,
+                    "last_date": date,
+                    "latest_rank": row["rank"],
+                    "weeks_in_window": 0,
+                    "top3_weeks": 0,
+                    "top10_weeks": 0,
+                    "longest_run": 0,
+                    "current_run": 0,
+                    "reentries": 0,
+                    "weeks_on_chart": row["weeks"],
+                    "last_week_idx": -1,
+                }
+                stats[sid] = st
+            st["weeks_in_window"] += 1
+            if row["rank"] < st["peak"]:
+                st["peak"] = row["rank"]
+                st["peak_date"] = date
+            st["last_date"] = date
+            st["latest_rank"] = row["rank"]
+            st["weeks_on_chart"] = row["weeks"]
+            if row["rank"] <= 3:
+                st["top3_weeks"] += 1
+            if row["rank"] <= 10:
+                st["top10_weeks"] += 1
+            if st["last_week_idx"] == week_idx - 1:
+                st["current_run"] += 1
+            else:
+                if st["last_week_idx"] >= 0:
+                    st["reentries"] += 1
+                st["current_run"] = 1
+            st["last_week_idx"] = week_idx
+            if st["current_run"] > st["longest_run"]:
+                st["longest_run"] = st["current_run"]
+
+        ids_set = {entry["id"] for entry in week_entries}
+        top10 = {entry["id"] for entry in week_entries if entry["rank"] <= 10}
+        new_count = sum(1 for entry in week_entries if entry["is_new"])
+        if prev_ids is not None and prev_top10 is not None:
+            weekly.append(
+                {
+                    "date": date,
+                    "new": new_count,
+                    "exits": len(prev_ids - ids_set),
+                    "top10_retention": len(prev_top10 & top10),
+                    "turnover": round(new_count / 100, 3),
+                }
+            )
+        prev_ids = ids_set
+        prev_top10 = top10
+        weeks_out.append(week_rows)
+        entries_by_week.append(week_entries)
+
+    latest = weekly[-1] if weekly else {"new": 0, "exits": 0, "top10_retention": 0, "turnover": 0}
+    songs_out: dict[str, dict[str, Any]] = {}
+    for sid, st in stats.items():
+        meta = song_meta.get(sid, {"title": "", "artist": ""})
+        songs_out[sid] = {
+            "title": meta["title"],
+            "artist": meta["artist"],
+            "peak": st["peak"],
+            "peak_date": st["peak_date"],
+            "first_date": st["first_date"],
+            "last_date": st["last_date"],
+            "latest_rank": st["latest_rank"],
+            "weeks_in_window": st["weeks_in_window"],
+            "top3_weeks": st["top3_weeks"],
+            "top10_weeks": st["top10_weeks"],
+            "longest_run": st["longest_run"],
+            "reentries": st["reentries"],
+            "weeks_on_chart": st["weeks_on_chart"],
+        }
+
+    latest_entries: list[dict[str, Any]] = []
+    for entry in entries_by_week[-1]:
+        st = stats[entry["id"]]
+        latest_entries.append(
+            {
+                **entry,
+                "delta": (
+                    entry["previous_rank"] - entry["rank"]
+                    if entry["previous_rank"] is not None
+                    else None
+                ),
+                "peak": st["peak"],
+                "weeks_in_window": st["weeks_in_window"],
+                "top10_weeks": st["top10_weeks"],
+            }
+        )
+
+    return {
+        "schema": 1,
+        "chart": "streaming_songs",
+        "chart_label": "BILLBOARD JAPAN TOP STREAMING SONGS",
+        "date": dates[-1],
+        "source": STREAMING_URL,
+        "source_root": STREAMING_URL,
+        "fetched_at": generated_at,
+        "coverage": {
+            "entries": 100,
+            "weeks_in_window": len(dates),
+            "window_from": dates[0],
+            "window_to": dates[-1],
+            "songs": len(song_ids),
+        },
+        "summary": {
+            "new": latest["new"],
+            "exits": latest["exits"],
+            "top10_retention": latest["top10_retention"],
+            "top10_exits": 10 - latest["top10_retention"],
+            "turnover": latest["turnover"],
+        },
+        "weekly": weekly,
+        "songs": songs_out,
+        "archive": {"dates": dates, "song_ids": song_ids, "weeks": weeks_out},
+        "entries": latest_entries,
+    }
 
 
 def build_streaming_index(charts: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
@@ -1019,9 +1241,11 @@ def main() -> None:
     summary_raw = parse_summary_events(articles)
 
     print("3/5 Streaming Songs weekly charts + resolution")
+    fetch_streaming_window()
     streaming_charts = load_streaming_charts()
     streaming_index = build_streaming_index(streaming_charts)
     resolved_summary = resolve_summary_events(summary_raw, streaming_charts, streaming_index)
+    streaming_payload = build_streaming_payload(streaming_charts, generated_at)
 
     print("4/5 special page + merge events")
     special_page = fetch(SPECIAL_URL, "special_5087.html")
@@ -1241,6 +1465,7 @@ def main() -> None:
     }
     print("5/5 writing JSON")
     write_json("chart.json", chart_payload)
+    write_json("streaming.json", streaming_payload)
 
     # ---- songs.json ------------------------------------------------------
     # events used only to seed minimal records for songs outside chart/status.

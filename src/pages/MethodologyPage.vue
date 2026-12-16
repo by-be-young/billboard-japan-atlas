@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
 import { chart, chartedSongCount, milestones, regimeMeta } from '@/lib/data'
+import { streaming } from '@/lib/streaming'
 import { formatDate, formatNumber } from '@/lib/format'
 
 const basisItems = [
@@ -73,11 +74,12 @@ onMounted(() => {
           <div class="method-index panel">
             <span class="eyebrow">ON THIS PAGE</span>
             <a href="#source">01 / 数据源</a>
-            <a href="#points">02 / 点数只做轨迹</a>
-            <a href="#weeks">03 / 五种周数</a>
-            <a href="#regime">04 / 统计制度断点</a>
-            <a href="#status">05 / 状态与事件</a>
-            <a href="#seed">06 / 数据概览</a>
+            <a href="#streaming-chart">02 / 流媒体周榜</a>
+            <a href="#points">03 / 点数只做轨迹</a>
+            <a href="#weeks">04 / 五种周数</a>
+            <a href="#regime">05 / 统计制度断点</a>
+            <a href="#status">06 / 状态与事件</a>
+            <a href="#seed">07 / 数据概览</a>
           </div>
         </div>
       </div>
@@ -99,6 +101,11 @@ onMounted(() => {
               <strong>JAPAN HOT 100</strong>
               <small>每周 100 行 · {{ formatDate(chart.date) }}</small>
             </a>
+            <a :href="streaming.source" target="_blank" rel="noreferrer" class="source-card">
+              <span>WEEKLY CHART</span>
+              <strong>TOP STREAMING SONGS</strong>
+              <small>每周 100 行 · {{ formatDate(streaming.date) }}</small>
+            </a>
             <a :href="milestones.source" target="_blank" rel="noreferrer" class="source-card">
               <span>MILESTONE</span>
               <strong>ストリーミング1億回突破曲一覧</strong>
@@ -107,7 +114,7 @@ onMounted(() => {
           </div>
           <div class="fact-strip">
             <div><span>HOT 100 ROWS</span><strong>{{ chart.coverage.entries }}</strong></div>
-            <div><span>POINTS TRACKED</span><strong>{{ chart.coverage.points_published }}</strong></div>
+            <div><span>STREAMING WEEKS</span><strong>{{ streaming.coverage.weeks_in_window }}</strong></div>
             <div><span>WINDOW WEEKS</span><strong>{{ chart.coverage.weeks_in_window }}</strong></div>
             <div><span>DATED EVENTS</span><strong>{{ formatNumber(milestones.summary.events) }}</strong></div>
           </div>
@@ -115,7 +122,56 @@ onMounted(() => {
       </div>
     </section>
 
-    <section id="points" class="method-section alt">
+    <section id="streaming-chart" class="method-section alt">
+      <div class="container method-section-grid">
+        <div class="method-section-label">
+          <span>02</span>
+          <h2>流媒体周榜</h2>
+        </div>
+        <div class="method-content">
+          <p class="lead">
+            Billboard JAPAN Top Streaming Songs 每周 100 名；名次、上期排位、新进标记与官方 chart-in 原样收录，形成可切换的周归档。
+          </p>
+          <div class="boundary-grid">
+            <div>
+              <span>归档窗口</span>
+              <strong>{{ streaming.coverage.weeks_in_window }} 周</strong>
+              <p>{{ streaming.coverage.window_from }} 至 {{ streaming.coverage.window_to }}</p>
+            </div>
+            <div>
+              <span>上榜曲目</span>
+              <strong>{{ formatNumber(streaming.coverage.songs) }} 首</strong>
+              <p>窗口内至少进入周榜 1 周</p>
+            </div>
+            <div>
+              <span>单周条目</span>
+              <strong>{{ streaming.coverage.entries }} 行</strong>
+              <p>名次 · 上期排位 · 新进 · chart-in</p>
+            </div>
+            <div>
+              <span>最新一周新进</span>
+              <strong>{{ streaming.summary.new }} 首</strong>
+              <p>Top 10 留存 {{ streaming.summary.top10_retention }} 席 · 换手率 {{ Math.round(streaming.summary.turnover * 100) }}%</p>
+            </div>
+            <div>
+              <span>窗口最高名次</span>
+              <strong>#1</strong>
+              <p>单曲页保留窗口内最高名次与峰值周</p>
+            </div>
+            <div>
+              <span>官方 chart-in</span>
+              <strong>原值收录</strong>
+              <p>即官方页面「チャートイン：N」，随在榜周递增</p>
+            </div>
+          </div>
+          <blockquote>
+            流媒体周榜与 Hot 100 各自独立成表；同一首歌在两个榜单使用相同的单曲 ID，可在单曲页并排查看。
+          </blockquote>
+        </div>
+      </div>
+    </section>
+
+    <section id="points" class="method-section">
       <div class="container method-section-grid">
         <div class="method-section-label">
           <span>02</span>
@@ -142,10 +198,10 @@ onMounted(() => {
       </div>
     </section>
 
-    <section id="weeks" class="method-section">
+    <section id="weeks" class="method-section alt">
       <div class="container method-section-grid">
         <div class="method-section-label">
-          <span>03</span>
+          <span>04</span>
           <h2>五种周数</h2>
         </div>
         <div class="method-content">
@@ -171,10 +227,10 @@ onMounted(() => {
       </div>
     </section>
 
-    <section id="regime" class="method-section alt">
+    <section id="regime" class="method-section">
       <div class="container method-section-grid">
         <div class="method-section-label">
-          <span>04</span>
+          <span>05</span>
           <h2>统计制度断点</h2>
         </div>
         <div class="method-content">
@@ -196,10 +252,10 @@ onMounted(() => {
       </div>
     </section>
 
-    <section id="status" class="method-section">
+    <section id="status" class="method-section alt">
       <div class="container method-section-grid">
         <div class="method-section-label">
-          <span>05</span>
+          <span>06</span>
           <h2>状态与事件</h2>
         </div>
         <div class="method-content">
@@ -233,10 +289,10 @@ onMounted(() => {
       </div>
     </section>
 
-    <section id="seed" class="method-section alt">
+    <section id="seed" class="method-section">
       <div class="container method-section-grid">
         <div class="method-section-label">
-          <span>06</span>
+          <span>07</span>
           <h2>数据概览</h2>
         </div>
         <div class="method-content">
@@ -302,6 +358,7 @@ onMounted(() => {
         </div>
         <div class="method-cta-actions">
           <RouterLink to="/charts" class="btn btn-primary">浏览周榜</RouterLink>
+          <RouterLink to="/streaming" class="btn btn-ghost">流媒周榜</RouterLink>
           <RouterLink to="/milestones" class="btn btn-ghost">打开里程碑</RouterLink>
         </div>
       </div>
@@ -410,7 +467,7 @@ onMounted(() => {
 
 .source-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   margin-top: 28px;
 }

@@ -1,6 +1,6 @@
 {
   "name": "billboard-japan-atlas",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "description": "A visual atlas of Billboard JAPAN chart history and streaming milestones.",

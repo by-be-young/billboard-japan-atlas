@@ -2,11 +2,11 @@
 
 > 把 Billboard JAPAN 的榜单，折叠成一片可以漫游的星系。
 
-**当前状态：v0.6.0 双主题与文案优化已上线。** 站点默认日间模式，暗色可切换并持久化；周榜页可漫游窗口内 **全部 102 周**官方 Hot 100（时间轨道 / ← → 按钮 / 键盘 / `#/charts?week=YYYY-MM-DD` 深链），每周的 WKS、MOVE、NEW 均为官方页面字段；单曲页峰值周可直达对应归档周。数据仍为 102 周窗口、1,385 首带轨迹单曲、810 条带日期流媒体突破事件（372 条可算出周数）、1,050 首官方专题状态索引。
+**当前状态：v0.7.0 流媒体周榜收录与单曲页整合已上线。** 在 v0.6.0 双主题与文案优化基础上，新增 Billboard JAPAN **Top Streaming Songs** 周榜作为一等数据：**259 周**完整周归档（2022-01-05 → 2026-12-16）、1,493 首上榜曲目，独立 `/streaming` 周榜页（259 周轨道 / ← → 与键盘切周 / 深链 `#/streaming?week=YYYY-MM-DD` / 摘要条 / skyline / 100 行表）；单曲页新增流媒体名次轨迹、流媒体周记录与 FACTS 侧卡，并支持 574 首流媒体专属单曲。Hot 100 窗口同步顺延至 **103 周**（→ 2026-12-16），里程碑带周数事件补全至 **507 条 / 810 条**。
 
 - 在线站点：`https://by-be-young.github.io/billboard-japan-atlas/`（GitHub Actions 自动部署）
 - 仓库：`https://github.com/by-be-young/billboard-japan-atlas`
-- 设计文档：`docs/01`—`docs/18`
+- 设计文档：`docs/01`—`docs/19`
 - 非商业粉丝项目，与 Billboard JAPAN / 株式会社阪神コンテンツリンク无关联。
 
 ---
@@ -21,30 +21,33 @@
 
 首版不接后端、不运行时爬取。构建时读取 `src/data/*.json`，Vite 产出纯静态站点；Three.js 场景按需异步加载。
 
-### 数据概览（v0.6）
+### 数据概览（v0.7）
 
 | 数据 | 规模 | 说明 |
 | --- | --- | --- |
-| Hot 100 周榜 | **102 周** | 2025-01-01 至 2026-12-09，连续无缺口，固定快照 |
-| 周榜归档 `archive` | 102 周 × 100 行 | 每周官方名次 / 点数 / 上期排位 / NEW / 累计在榜周数，周榜页可任意切换 |
-| 单曲档案 | **2,231 首** | 1,385 首带 102 周稀疏轨迹，846 首仅状态/事件 |
+| Hot 100 周榜 | **103 周** | 2025-01-01 至 2026-12-16，连续无缺口，固定快照 |
+| Hot 100 归档 `archive` | 103 周 × 100 行 | 每周官方名次 / 点数 / 上期排位 / NEW / 累计在榜周数，周榜页可任意切换 |
+| Streaming Songs 周榜 | **259 周** | 2022-01-05 至 2026-12-16，每周 100 行，含上期排位、官方 NEW 与 chart-in |
+| Streaming Songs 归档 `streaming.json` | 259 周 × 100 行 / **1,493 首** | 曲目窗口事实（峰值 / 峰值周 / 最长连续 / 回榜 / Top3 / Top10），周榜页任意切换 |
+| 单曲档案 | **2,243 首** | 1,397 首带 103 周稀疏轨迹，846 首仅状态/事件 |
 | 官方里程碑索引 | 1,050 首 / 337 位艺人 | 官方专题页 5087，记录最高档 |
 | 带日期突破事件 | **810 条** | 634 首歌；13 条单曲稿明示 + 106 篇周报解析 |
-| 可算周数事件 | **372 条** | `official_stated` 13 / `official_chart` 207 / `computed_chart` 152 |
-| 待补全周数事件 | 438 条 | 后续随周报与 Streaming Songs 周榜更新补全，界面显示 `—` |
-| Streaming Songs 锚点 | 124 周 | 2024-07-31 至 2026-12-09，读取官方 `チャートイン` |
+| 可算周数事件 | **507 条** | `official_stated` 13 / `official_chart` 212 / `computed_chart` 282 |
+| 待补全周数事件 | 303 条 | 后续随周报与 Streaming Songs 周榜更新补全，界面显示 `—` |
+| Streaming Songs 锚点 | 259 周 | 2022-01-05 至 2026-12-16，读取官方 `チャートイン` |
 
-最新周：**2026-12-09（ISO 第 50 周）**。当周 17 首新进、17 首离开、Top 10 留存 6 席、换手率 17%。完整覆盖率与校验记录见 [docs/16](docs/16-v0.4数据扩展与覆盖率报告.md)。
+最新周：**2026-12-16（ISO 第 51 周）**。Hot 100 当周 21 首新进、21 首离开、Top 10 留存 5 席、换手率 21%（#1「KEY TERUYA2 〜キテルヤツ〜」/ KEY TO LIT）；Streaming Songs 当周 6 首新进、6 首离开、Top 10 留存 8 席、换手率 6%（#1 Yes! 東京 / EBiDAN）。完整覆盖率与校验记录见 [docs/16](docs/16-v0.4数据扩展与覆盖率报告.md) 与 [docs/19](docs/19-流媒体周榜收录与单曲页整合.md)。
 
 ## 2. 页面
 
 | 路由 | 页面 | 重点 |
 | --- | --- | --- |
-| `/` | 首页 | 黑胶奇点 3D、102 周周榜脉冲、当前冠军与 Top 10、里程碑入口、方法论入口 |
-| `/charts` | 周榜 | **102 周归档切换**（时间轨道 / 键盘 / 深链）、rank skyline、筛选/搜索、100 行表、102 周趋势、自身点数轨迹 |
+| `/` | 首页 | 黑胶奇点 3D、103 周周榜脉冲、当前冠军与 Top 10、里程碑入口、方法论入口 |
+| `/charts` | 周榜 | **103 周 Hot 100 归档切换**（时间轨道 / 键盘 / 深链）、rank skyline、筛选/搜索、100 行表、103 周趋势、自身点数轨迹 |
+| `/streaming` | 流媒榜 | **259 周 Streaming Songs 归档切换**（时间轨道 / ← → / 键盘 / 深链 `#/streaming?week=YYYY-MM-DD`）、摘要条（新进 / 离开 / Top 10 留存 / 换手率）、rank skyline、PEAK / WKS / MOVE / 259 周 TRACE、筛选与搜索 |
 | `/milestones` | 里程碑 | 3D 发光阶梯、13 条官方周数样本、**810 条周数事件库**（阈值覆盖率、证据过滤、分页表）、1–13 億分布、1,050 首索引 |
-| `/songs/:id` | 单曲档案 | Rank Orbit 3D、名次/点数双图、窗口聚合事实、带日期突破事件列表、相关单曲 |
-| `/methodology` | 统计口径 | 数据源、五种周数、S1/S2/S3 断点、状态与事件、数据概览 |
+| `/songs/:id` | 单曲档案 | Rank Orbit 3D、Hot 100 名次/点数双图、**流媒体周榜轨迹与周记录**、窗口聚合事实、带日期突破事件列表、相关单曲（含流媒体专属曲） |
+| `/methodology` | 统计口径 | 数据源、流媒体周榜口径、五种周数、S1/S2/S3 断点、状态与事件、数据概览 |
 | `/:pathMatch(.*)*` | 404 | 轨道之外 |
 
 视觉方向：日间浅薰衣草底与白色面板为默认，暗色 `#05060A` 铬银霓虹可一键切换；洋红/青色强调、玻璃面板、噪点网格、光标辉光；3D 场景统一在组件内动态 `import()`，避免首屏被 Three.js 拖住。
@@ -66,20 +69,21 @@ npm run build       # typecheck + vite build
 npm run preview     # 预览 dist
 ```
 
-### 重新采集数据（v0.4 管线）
+### 重新采集数据（v0.7 管线）
 
 ```bash
 python scripts/fetch_seed_data.py
 ```
 
-脚本只用 Python 标准库，带 4 次重试、递增退避和 `Connection: close`。管线做四件事：
+脚本只用 Python 标准库，带 4 次重试、递增退避和 `Connection: close`。管线做五件事：
 
-1. 沿 Hot 100 页面 `＜ LastWeek` 链回溯到窗口起点（固定 `WINDOW_START` / `WINDOW_END`，缺周直接抛异常）；
+1. 沿 Hot 100 页面 `＜ LastWeek` 链回溯到窗口起点（固定 `WINDOW_START` / `WINDOW_END`，缺周直接抛异常），窗口顺延至 2026-12-16；
 2. 抓周报搜索 JSON（`search_word=ストリーミングまとめ`）并按行状态机解析突破事件与日期；
-3. 连续抓 124 周 Streaming Songs 周榜，读取每首歌的官方 `チャートイン：N`；
-4. 按 `official_stated → official_chart → computed_chart → unresolved` 决策链解析周数，跑 `predicted = prev_weeks + 1` 恒等式校验（本期 207/207 通过），写出 `src/data/chart.json / songs.json / milestones.json`（schema 2）。
+3. 遍历 `STREAMING_START → STREAMING_END` 每个周三补齐 Streaming Songs 周页（selector 参数 = 榜单周三 + 5 天，校验页面 `YYYY/MM/DD 公開`），读取名次、上期排位、官方 NEW 与 `チャートイン：N`，产出 `streaming.json`（schema 1：coverage / summary / weekly / songs / archive / entries）；
+4. 按 `official_stated → official_chart → computed_chart → unresolved` 决策链解析周数，跑 `predicted = prev_weeks + 1` 恒等式校验（本期 214/214 通过），写出 `src/data/chart.json / songs.json / milestones.json`（schema 2）；
+5. 写出 `src/data/streaming.json`。
 
-原始 HTML 与 JSON 缓存在 `.cache/billboard/`（已 gitignore），重复运行优先读缓存。
+原始 HTML 与 JSON 缓存在 `.cache/billboard/`（已 gitignore），重复运行优先读缓存。首轮补齐历史周可用 `.preview/prefetch_streaming.py` 并行预热缓存。
 
 > 日期选择器规则：历史周页面用「榜单周三 + 5 天」的周一参数访问，返回前一个周三；最新周用无参数页面。周报事件日期优先取 `集計期間` 结束日 + 3 天（周三），其次 `YYYY年M月D日公開`，再次按发布日期推到周三。
 
@@ -116,12 +120,12 @@ python scripts/fetch_seed_data.py
 
 ```text
 billboard-japan-atlas/
-├─ docs/                     # 18 份设计文档与实现报告（01–18）
+├─ docs/                     # 19 份设计文档与实现报告（01–19）
 ├─ src/
-│  ├─ pages/                 # 首页、周榜、里程碑、单曲、方法论、404
+│  ├─ pages/                 # 首页、周榜、流媒榜、里程碑、单曲、方法论、404
 │  ├─ components/            # 3D 场景、图表、封面、搜索、导航
-│  ├─ data/                  # chart.json / milestones.json / songs.json
-│  ├─ lib/                   # 类型、数据索引、格式化
+│  ├─ data/                  # chart.json / streaming.json / milestones.json / songs.json
+│  ├─ lib/                   # 类型、数据索引、流媒体归档、格式化
 │  ├─ styles/main.css        # 设计系统
 │  └─ router/index.ts        # hash history，兼容 Pages 深层链接
 ├─ scripts/fetch_seed_data.py
@@ -159,9 +163,10 @@ billboard-japan-atlas/
 | [13 术语表与数据字典](docs/13-术语表与数据字典.md) | 中日英术语、字段字典 |
 | [14 流媒体里程碑与统计口径](docs/14-流媒体里程碑与单曲成绩统计口径.md) | 破亿事件、周数计算、可比性 |
 | [15 首版实现与验收](docs/15-首版实现与验收.md) | 已实现范围、质量门、已知限制、下一步 |
-| [16 v0.4 数据扩展与覆盖率报告](docs/16-v0.4数据扩展与覆盖率报告.md) | 102 周回溯、810 条事件、372 条周数、恒等式校验、前端同步、验收记录 |
-| [17 周榜归档与交互增强](docs/17-周榜归档与交互增强.md) | archive 契约、102 周切换交互、粘性表头修复、验收与体积 |
+| [16 v0.4 数据扩展与覆盖率报告](docs/16-v0.4数据扩展与覆盖率报告.md) | v0.4 时点：102 周回溯、810 条事件、372 条周数、恒等式校验、前端同步、验收记录 |
+| [17 周榜归档与交互增强](docs/17-周榜归档与交互增强.md) | archive 契约、周切换交互、粘性表头修复、验收与体积 |
 | [18 双主题与文案呈现优化](docs/18-双主题与文案呈现优化.md) | 日间默认与暗色切换、token 双套体系、3D 场景舞台、文案正向化与标题名词化 |
+| [19 流媒体周榜收录与单曲页整合](docs/19-流媒体周榜收录与单曲页整合.md) | Streaming Songs 259 周归档、`streaming.json` 契约、`/streaming` 页面、单曲页整合、里程碑补全、验收记录 |
 
 ## 8. 合规与许可
 
@@ -175,4 +180,4 @@ billboard-japan-atlas/
 
 ---
 
-版本：`v0.6.0` · 数据快照：`2026-12-09`（管线运行 2026-12-16）
+版本：`v0.7.0` · 数据快照：`2026-12-16`（管线运行 2026-12-16）

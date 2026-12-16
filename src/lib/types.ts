@@ -237,3 +237,88 @@ export interface SongsData {
   dates: string[]
   songs: Record<string, RawSong>
 }
+
+/** [songIndex, rank, previous_rank|null, is_new(0/1), weeks_on_chart|null] */
+export type StreamingArchiveRow = [
+  number,
+  number,
+  number | null,
+  number,
+  number | null,
+]
+
+export interface StreamingArchive {
+  dates: string[]
+  song_ids: string[]
+  weeks: StreamingArchiveRow[][]
+}
+
+/** Latest-week Streaming Songs row emitted by scripts/fetch_seed_data.py. */
+export interface StreamingEntry {
+  rank: number
+  id: string
+  title: string
+  artist: string
+  previous_rank: number | null
+  delta: number | null
+  is_new: boolean
+  weeks_on_chart: number | null
+  peak: number
+  weeks_in_window: number
+  top10_weeks: number
+}
+
+export interface StreamingRawEntry {
+  rank: number
+  id: string
+  title: string
+  artist: string
+  previous_rank: number | null
+  is_new: boolean
+  weeks_on_chart: number | null
+}
+
+/** Per-song window facts for the Streaming Songs archive. */
+export interface StreamingSongFact {
+  title: string
+  artist: string
+  peak: number
+  peak_date: string
+  first_date: string
+  last_date: string
+  latest_rank: number
+  weeks_in_window: number
+  top3_weeks: number
+  top10_weeks: number
+  longest_run: number
+  reentries: number
+  weeks_on_chart: number | null
+}
+
+export interface StreamingData {
+  schema: number
+  chart: string
+  chart_label: string
+  date: string
+  source: string
+  source_root: string
+  fetched_at: string
+  coverage: {
+    entries: number
+    weeks_in_window: number
+    window_from: string
+    window_to: string
+    songs: number
+  }
+  summary: {
+    new: number
+    exits: number
+    top10_retention: number
+    top10_exits: number
+    turnover: number
+  }
+  weekly: WeeklyPulse[]
+  songs: Record<string, StreamingSongFact>
+  archive: StreamingArchive
+  entries: StreamingEntry[]
+}

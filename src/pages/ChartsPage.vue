@@ -151,7 +151,7 @@ watchEffect(() => {
               <template v-else>归档周 · 第 {{ weekNumber }} 周 <span class="hot-text">Hot 100</span></template>
             </h1>
             <p class="section-lede">
-              100 首歌曲的名次、上期排位、新进标记与综合点数汇总；可在 102 周归档间切换漫游。
+              100 首歌曲的名次、上期排位、新进标记与综合点数汇总；可在 {{ chart.coverage.weeks_in_window }} 周归档间切换漫游。
             </p>
             <div class="hero-actions">
               <RouterLink to="/methodology" class="btn btn-ghost">统计口径</RouterLink>

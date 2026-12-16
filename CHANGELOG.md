@@ -2,6 +2,30 @@
 
 本项目从设计阶段开始记录。格式参考 Keep a Changelog，版本遵循 SemVer。
 
+## [0.7.0] - 2026-12-16
+
+### Added
+
+- **Streaming Songs 周榜成为一等数据**：`streaming.json`（schema 1，903,516 B）收录 2022-01-05 → 2026-12-16 共 **259 周** × 100 行的官方归档（名次 / 上期排位 / 官方 NEW / 官方 chart-in）、258 条周脉冲、1,493 首曲目窗口事实（峰值 / 峰值周 / 首次与最近在榜 / 最长连续 / 回榜 / Top3 / Top10）与最新周 100 行；ID 与 Hot 100 共用 `song_id()`。
+- **`/streaming` 流媒周榜页**：259 周轨道（柱高 = 当周新进，不触发周构建）、← → 按钮 / 键盘切周 / 深链 `#/streaming?week=YYYY-MM-DD`、摘要条（新进 / 离开 / Top 10 留存 / 换手率）、Rank Skyline、100 行完整周榜（PEAK / WKS / MOVE / 259 周 TRACE）、搜索与筛选（全部 / 前十 / 新进）。
+- **`src/lib/streaming.ts`**：`streamingWeekAt(index)` 按周懒构建并缓存，`streamingSparkline(id)` 稀疏 → dense 轨迹，`streamingFact / streamingRows / streamingTrace`；独立懒加载 chunk `streaming-*.js`（905.67 kB / gzip 218.15 kB），主包不引入 `streaming.json`。
+- **单曲页整合**：新增「流媒体周榜轨迹」区块（`RankChart` + 流媒体周记录 + FACTS 侧卡 + 峰值周「看该周榜 →」）；`heroStats` 在 Hot 100 与 Streaming Songs 间自动切换；流媒体专属单曲（574 首，如 ヨワネハキ）可打开单曲页并使用流媒体轨迹渲染 3D `RankHelixScene`。
+- 导航新增「流媒榜 / Streaming」（桌面 + 移动共 5 项）；首页 Hero 新增流媒榜入口；搜索面板首次打开时动态加载流媒体曲库（新增 `PEAK #N` 展示分支）。
+- 方法页新增「02 流媒体周榜」小节（3 张数据源卡、259 周 / 1,493 首 / 单周 100 行 / chart-in 原值），后续小节顺延至 07。
+- 文档 19；`.preview/smoke_v07.mjs`（57 项全部通过）。
+
+### Changed
+
+- **Hot 100 窗口顺延至 103 周**（2025-01-01 → 2026-12-16）：新增最新周（21 首新进、21 首离开、Top 10 留存 5 席，#1 KEY TERUYA2 〜キテルヤツ〜 / KEY TO LIT）；`songs.json` 2,231 → 2,243 首（1,397 首带轨迹）。
+- **里程碑周数补全**：`streaming_window` 2024-07-31 → 2022-01-05（124 → 259 周）；带周数事件 372 → **507**（`official_stated` 13 / `official_chart` 212 / `computed_chart` 282），未解析 438 → 303（`never_on_streaming_chart_in_window` 375 → 285、`first_stream_appearance_after_event` 27 → 18、`chart_page_not_published` 36 → 0）。
+- 管线 `fetch_seed_data.py`：`WINDOW_END / STREAMING_START / STREAMING_END` 推进到 2026-12-16，`parse_streaming_chart()` 增 `previous_rank / is_new`；新增 `streaming_page_url()`、`fetch_streaming_window()`（缓存优先、校验页面公开日期）、`build_streaming_payload()`；`main()` 第 3 步先补窗口再建索引，第 5 步写出 `streaming.json`。
+- 周榜页 Hero 周数文案改为动态 `chart.coverage.weeks_in_window`；版本号统一为 `0.7.0`（package.json、package-lock、页脚）。
+
+### Known limitations
+
+- 主 chunk 1,971.98 kB（gzip 368.05 kB）仍超 1200 kB 警告线；`chart / songs / milestones` 三份 JSON 后续可改为运行时按需加载。
+- 旧 `smoke_v06.mjs` / `smoke_v05.mjs` 中硬编码的 102 周与 2026-12-09 断言随窗口推进失效，以 `smoke_v07.mjs` 为准。
+
 ## [0.6.0] - 2026-12-16
 
 ### Added

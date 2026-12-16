@@ -7,6 +7,7 @@ import RankChart from '@/components/RankChart.vue'
 import PointsTrace from '@/components/PointsTrace.vue'
 import DeltaBadge from '@/components/DeltaBadge.vue'
 import { basisLabel, chart, milestones, regimeMeta, songList, songMap, statusById } from '@/lib/data'
+import { streaming, streamingFact, streamingTrace } from '@/lib/streaming'
 import { formatDate, formatNumber } from '@/lib/format'
 import type { MilestoneEvent } from '@/lib/types'
 
@@ -14,8 +15,17 @@ const route = useRoute()
 const id = computed(() => String(route.params.id ?? ''))
 const song = computed(() => songMap[id.value])
 const status = computed(() => statusById.get(id.value))
-const title = computed(() => song.value?.title ?? status.value?.title ?? '未知曲目')
-const artist = computed(() => song.value?.artist ?? status.value?.artist ?? '—')
+const sFact = computed(() => streamingFact(id.value))
+const hasStreaming = computed(() => Boolean(sFact.value))
+const sTrace = computed(() => (hasStreaming.value ? streamingTrace(id.value) : null))
+const sRows = computed(() => sTrace.value?.rows ?? [])
+const sOnLatest = computed(() => sFact.value?.last_date === streaming.date)
+const title = computed(
+  () => song.value?.title ?? sFact.value?.title ?? status.value?.title ?? '未知曲目',
+)
+const artist = computed(
+  () => song.value?.artist ?? sFact.value?.artist ?? status.value?.artist ?? '—',
+)
 const events = computed<MilestoneEvent[]>(() =>
   [...(song.value?.events ?? [])].sort(
     (a, b) => b.date.localeCompare(a.date) || b.threshold - a.threshold,
@@ -26,6 +36,45 @@ const hasHistory = computed(() => Boolean(song.value?.has_history))
 const highest = computed(() => song.value?.status_highest ?? status.value?.highest ?? null)
 const highestLabel = computed(() => (highest.value ? `${highest.value}億` : null))
 const onLatestChart = computed(() => Boolean(song.value?.last_date === chart.date))
+
+/** HOT 100 facts when available; Streaming Songs facts for streaming-only files. */
+const heroStats = computed(() => {
+  if (hasHistory.value && song.value) {
+    return {
+      source: 'HOT 100',
+      latest: onLatestChart.value ? (song.value.latest_rank ?? null) : null,
+      peak: song.value.peak,
+      weeks: song.value.weeks_in_window,
+      top10: song.value.top10_weeks,
+    }
+  }
+  const fact = sFact.value
+  if (!fact) return null
+  return {
+    source: 'STREAMING SONGS',
+    latest: sOnLatest.value ? fact.latest_rank : null,
+    peak: fact.peak,
+    weeks: fact.weeks_in_window,
+    top10: fact.top10_weeks,
+  }
+})
+
+const sPoints = computed<Array<number | null>>(() =>
+  sTrace.value ? sTrace.value.ranks.map(() => null) : [],
+)
+
+const streamingWeekRows = computed(() =>
+  sRows.value.map((row) => ({
+    date: row.date,
+    rank: row.rank,
+    previous: row.previous_rank,
+    delta: row.delta,
+    isNew: row.is_new,
+    weeksOnChart: row.weeks_on_chart,
+    isPeak: row.rank === sFact.value?.peak,
+  })),
+)
+
 const statusSteps = computed(() =>
   Array.from({ length: highest.value ?? 0 }, (_, index) => ({
     threshold: index + 1,
@@ -65,19 +114,42 @@ function eventSourceLabel(event: MilestoneEvent) {
 }
 
 const related = computed(() => {
-  if (!song.value) return []
-  return songList
-    .filter((item) => item.id !== song.value?.id)
+  const currentId = id.value
+  const pool: Array<{ id: string; title: string; artist: string; rank: number; label: string }> = []
+  for (const item of songList) {
+    if (item.id === currentId) continue
+    pool.push({
+      id: item.id,
+      title: item.title,
+      artist: item.artist,
+      rank: item.latest_rank ?? 999,
+      label: item.latest_rank ? `#${item.latest_rank}` : (item.status_label ?? '—'),
+    })
+  }
+  for (const [sid, fact] of Object.entries(streaming.songs)) {
+    if (sid === currentId || songMap[sid]) continue
+    const onLatest = fact.last_date === streaming.date
+    pool.push({
+      id: sid,
+      title: fact.title,
+      artist: fact.artist,
+      rank: onLatest ? fact.latest_rank : 999,
+      label: onLatest ? `#${fact.latest_rank}` : `PEAK #${fact.peak}`,
+    })
+  }
+  return pool
     .sort((a, b) => {
       const artistA = a.artist === artist.value ? 0 : 1
       const artistB = b.artist === artist.value ? 0 : 1
       if (artistA !== artistB) return artistA - artistB
-      return (a.latest_rank ?? 999) - (b.latest_rank ?? 999)
+      return a.rank - b.rank
     })
     .slice(0, 3)
 })
 
-const exists = computed(() => Boolean(song.value || status.value || events.value.length))
+const exists = computed(() =>
+  Boolean(song.value || status.value || events.value.length || sFact.value),
+)
 
 watchEffect(() => {
   if (exists.value) document.title = `${title.value} · ${artist.value} · J-Chart Atlas`
@@ -95,6 +167,8 @@ onMounted(() => {
         <div class="song-breadcrumb">
           <RouterLink to="/charts">HOT 100</RouterLink>
           <span>/</span>
+          <RouterLink to="/streaming">STREAMING SONGS</RouterLink>
+          <span>/</span>
           <span>SONG FILE</span>
           <span>/</span>
           <span class="mono">{{ id }}</span>
@@ -103,16 +177,18 @@ onMounted(() => {
         <div class="song-hero-grid">
           <div class="song-identity">
             <div class="cover-wrap">
-              <SongCover :title="title" :artist="artist" size="lg" :rank="song?.latest_rank" />
+              <SongCover :title="title" :artist="artist" size="lg" :rank="heroStats?.latest ?? undefined" />
               <span class="cover-note">ABSTRACT SLEEVE</span>
             </div>
 
             <div class="song-copy">
               <div class="song-badges">
-                <span v-if="onLatestChart && song?.latest_rank" class="badge badge-hot">RANK #{{ song.latest_rank }}</span>
+                <span v-if="heroStats?.latest && heroStats.source === 'HOT 100'" class="badge badge-hot">RANK #{{ heroStats.latest }}</span>
+                <span v-if="heroStats?.latest && heroStats.source === 'STREAMING SONGS'" class="badge badge-cold">STREAMING #{{ heroStats.latest }}</span>
                 <span v-if="highestLabel" class="badge badge-amber">{{ highestLabel }} MILESTONE</span>
                 <span v-if="events.length" class="badge badge-mint">{{ events.length }} DATED EVENTS</span>
-                <span v-if="!hasHistory" class="badge">窗口内无轨迹</span>
+                <span v-if="!hasHistory && hasStreaming" class="badge badge-mint">STREAMING SONGS</span>
+                <span v-if="!hasHistory && !hasStreaming" class="badge">MILESTONE FILE</span>
                 <span class="badge badge-cold">ALT / ID {{ id.replace('s_', '').slice(0, 6) }}</span>
               </div>
               <h1>{{ title }}</h1>
@@ -120,20 +196,20 @@ onMounted(() => {
 
               <div class="song-stat-grid">
                 <div>
-                  <span>LATEST</span>
-                  <strong>{{ onLatestChart && song?.latest_rank ? `#${song.latest_rank}` : '—' }}</strong>
+                  <span>LATEST / {{ heroStats?.source ?? 'HOT 100' }}</span>
+                  <strong>{{ heroStats?.latest ? `#${heroStats.latest}` : '—' }}</strong>
                 </div>
                 <div>
                   <span>PEAK</span>
-                  <strong>{{ song?.peak ? `#${song.peak}` : '—' }}</strong>
+                  <strong>{{ heroStats?.peak ? `#${heroStats.peak}` : '—' }}</strong>
                 </div>
                 <div>
                   <span>WEEKS</span>
-                  <strong>{{ hasHistory ? song?.weeks_in_window : '—' }}</strong>
+                  <strong>{{ heroStats ? heroStats.weeks : '—' }}</strong>
                 </div>
                 <div>
                   <span>TOP 10 WKS</span>
-                  <strong>{{ hasHistory ? song?.top10_weeks : '—' }}</strong>
+                  <strong>{{ heroStats ? heroStats.top10 : '—' }}</strong>
                 </div>
                 <div>
                   <span>STREAMING</span>
@@ -142,7 +218,8 @@ onMounted(() => {
               </div>
 
               <div class="song-actions">
-                <RouterLink to="/charts" class="btn btn-ghost">返回周榜</RouterLink>
+                <RouterLink to="/charts" class="btn btn-ghost">Hot 100 周榜</RouterLink>
+                <RouterLink to="/streaming" class="btn btn-ghost">流媒周榜</RouterLink>
                 <a v-if="song?.source" :href="song.source" target="_blank" rel="noreferrer" class="link-arrow">
                   官方来源
                   <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -166,16 +243,28 @@ onMounted(() => {
                 <small>名次越低越靠近核心</small>
               </div>
             </template>
+            <template v-else-if="sTrace && sFact">
+              <RankHelixScene
+                :ranks="sTrace.ranks"
+                :points="sPoints"
+                :dates="sTrace.dates"
+              />
+              <div class="visual-stat">
+                <span>PEAK / {{ streaming.coverage.weeks_in_window }}W STREAMING</span>
+                <strong>#{{ sFact.peak }}</strong>
+                <small>名次越低越靠近核心</small>
+              </div>
+            </template>
             <template v-else>
               <div class="visual-empty">
                 <span class="orbit orbit-one"></span>
                 <span class="orbit orbit-two"></span>
                 <span class="empty-core"></span>
                 <div>
-                  <span class="eyebrow">WINDOW TRACE</span>
-                  <h3>窗口内轨迹</h3>
+                  <span class="eyebrow">MILESTONE FILE</span>
+                  <h3>里程碑档案</h3>
                   <p>
-                    里程碑事实以专题状态呈现，窗口轨迹随归档扩展在此补充。
+                    里程碑事实以专题状态呈现，单曲档案随归档扩展在此充实。
                   </p>
                 </div>
               </div>
@@ -213,6 +302,103 @@ onMounted(() => {
             <span>POINTS TRACKED · {{ song?.points_available_weeks ?? 0 }} / {{ weekRows.length }} WEEKS</span>
             <span>自身轨迹点数周</span>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <section v-if="hasStreaming && sFact && sTrace" class="section-tight streaming-detail">
+      <div class="container">
+        <div class="section-mini-head">
+          <div>
+            <span class="eyebrow">TOP STREAMING SONGS / SELF ONLY</span>
+            <h2>流媒体周榜轨迹</h2>
+          </div>
+          <span class="badge badge-cold">{{ streaming.coverage.weeks_in_window }} WEEKS</span>
+        </div>
+
+        <div class="song-lower-grid">
+          <div class="streaming-main">
+            <div class="trajectory-panel panel">
+              <div class="trajectory-top">
+                <div>
+                  <span>Streaming Songs 名次轨迹</span>
+                  <small>{{ streaming.coverage.window_from }} → {{ streaming.coverage.window_to }}；Y 轴 1—100 反向排列，呈现在榜周名次。</small>
+                </div>
+                <div class="trajectory-legend">
+                  <span><i class="line"></i> RANK</span>
+                  <span><i class="dot"></i> CHART WEEK</span>
+                </div>
+              </div>
+              <RankChart :dates="sTrace.dates" :ranks="sTrace.ranks" />
+              <div class="trajectory-foot">
+                <span>STREAMING SONGS · {{ sFact.weeks_in_window }} WEEKS IN WINDOW</span>
+                <span>最高 #{{ sFact.peak }} · {{ formatDate(sFact.peak_date) }}</span>
+              </div>
+            </div>
+
+            <div class="week-table-panel">
+              <div class="section-mini-head compact">
+                <div>
+                  <span class="eyebrow">STREAMING WEEK LOG</span>
+                  <h2>流媒体周记录</h2>
+                </div>
+                <span class="mono dim">{{ streamingWeekRows.length }} WEEKS</span>
+              </div>
+              <div class="week-table panel-flat">
+                <div class="week-head">
+                  <span>DATE</span>
+                  <span>RANK</span>
+                  <span>MOVE</span>
+                  <span>CHART-IN</span>
+                </div>
+                <div
+                  v-for="row in streamingWeekRows"
+                  :key="row.date"
+                  class="week-row"
+                  :class="{ peak: row.isPeak }"
+                >
+                  <span class="week-date">{{ formatDate(row.date) }}</span>
+                  <span class="week-rank" :class="{ first: row.rank === 1 }">#{{ row.rank }}</span>
+                  <DeltaBadge :delta="row.delta" :is-new="row.isNew" compact />
+                  <span class="week-points">{{ row.weeksOnChart ?? '—' }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <aside class="song-side">
+            <div class="side-card">
+              <span class="eyebrow">STREAMING SONGS / FACTS</span>
+              <dl>
+                <div><dt>流媒体榜最高名次</dt><dd class="amber">#{{ sFact.peak }}</dd></div>
+                <div>
+                  <dt>峰值周</dt>
+                  <dd>
+                    {{ formatDate(sFact.peak_date) }}
+                    <RouterLink
+                      class="fact-week-link"
+                      :to="{ path: '/streaming', query: { week: sFact.peak_date } }"
+                    >
+                      看该周榜 →
+                    </RouterLink>
+                  </dd>
+                </div>
+                <div><dt>窗口内首次在榜</dt><dd>{{ formatDate(sFact.first_date) }}</dd></div>
+                <div><dt>最近在榜</dt><dd>{{ formatDate(sFact.last_date) }} · #{{ sFact.latest_rank }}</dd></div>
+                <div><dt>窗口内在榜</dt><dd>{{ sFact.weeks_in_window }} 周</dd></div>
+                <div><dt>官方 chart-in（最近在榜）</dt><dd>{{ sFact.weeks_on_chart ?? '—' }}</dd></div>
+                <div><dt>最长连续在榜</dt><dd>{{ sFact.longest_run }} 周</dd></div>
+                <div><dt>回榜次数</dt><dd>{{ sFact.reentries }}</dd></div>
+                <div><dt>Top 3 / Top 10</dt><dd>{{ sFact.top3_weeks }} / {{ sFact.top10_weeks }} 周</dd></div>
+              </dl>
+            </div>
+            <div class="side-card side-note">
+              <span class="eyebrow">READING NOTE</span>
+              <p>
+                流媒体周榜名次沿单曲自身轨迹展开；周记录中的 CHART-IN 为官方页面标注的累计在榜周数。
+              </p>
+            </div>
+          </aside>
         </div>
       </div>
     </section>
@@ -421,7 +607,7 @@ onMounted(() => {
               <strong>{{ item.title }}</strong>
               <small>{{ item.artist }}</small>
             </span>
-            <span class="related-rank">{{ item.latest_rank ? `#${item.latest_rank}` : item.status_label ?? '—' }}</span>
+            <span class="related-rank">{{ item.label }}</span>
           </RouterLink>
         </div>
       </div>
@@ -433,9 +619,10 @@ onMounted(() => {
       <div class="not-found panel">
         <span class="eyebrow is-hot">404 / ATLAS</span>
         <h1 class="display-md">未找到<br />曲目</h1>
-        <p>没有找到 ID 为 <code>{{ id }}</code> 的单曲。它可能不在本次种子窗口，也可能链接有误。</p>
+        <p>没有找到 ID 为 <code>{{ id }}</code> 的单曲。请检查链接，或从周榜重新进入。</p>
         <div class="hero-actions">
           <RouterLink to="/charts" class="btn btn-primary">回到周榜</RouterLink>
+          <RouterLink to="/streaming" class="btn btn-ghost">流媒周榜</RouterLink>
           <RouterLink to="/milestones" class="btn btn-ghost">浏览里程碑</RouterLink>
         </div>
       </div>
@@ -797,6 +984,12 @@ onMounted(() => {
   grid-template-columns: minmax(0, 1.25fr) minmax(280px, 0.75fr);
   gap: clamp(26px, 4vw, 48px);
   align-items: start;
+}
+
+.streaming-main {
+  display: grid;
+  gap: clamp(20px, 3vw, 30px);
+  min-width: 0;
 }
 
 .week-table {
