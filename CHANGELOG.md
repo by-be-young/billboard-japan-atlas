@@ -2,6 +2,26 @@
 
 本项目从设计阶段开始记录。格式参考 Keep a Changelog，版本遵循 SemVer。
 
+## [0.10.0] - 2026-12-16
+
+### Added
+
+- **艺人索引页 `/artists`**：按官方署名聚合 960 位艺人（Hot 100 在榜 801 / 冠军艺人 59 / 有里程碑事件 233）；领衔艺人 spotlight、艺人名称搜索、5 种排序（在榜曲目 / 最高峰值 / 流媒里程碑 / 收录曲目 / 名称）、限高滚动卡片网格（`min(760px, 72vh)`，实测 720 / 35,103）与搜索空态。
+- **艺人档案页 `/artists/:id`**：渐变大字 hero、8 格统计、轨道视觉面板、代表作轨迹（名次 `RankChart` + 点数 `PointsTrace`）、限高 560px 的收录曲目表（sparkline / PEAK / WEEKS / TOP 10 / 流媒档）、限高 520px 的流媒体里程碑列表（阈值 / 日期 / 周数 / 口径 badge，整行跳转单曲页）。
+- 数据层 `src/lib/artists.ts`：FNV-1a 32-bit 艺人 ID（`a_` + 8 位十六进制，960 位零碰撞），导出 `artistList` / `artistMap` / `artistByName` / `artistStats`。
+- 全站入口：导航与页脚新增「艺人 / Artists」（导航 6 项）；首页 hero 新增「浏览艺人图谱」；单曲页歌手名链接到艺人主页并新增「艺人主页」动作按钮；搜索面板查询时显示最多 3 个艺人结果并可跳转。
+- 文档 22；`.preview/smoke_v010.mjs` 全部通过。
+
+### Changed
+
+- 版本号统一为 `0.10.0`（package.json、package-lock、页脚）。
+- 移动端（≤720px）艺人页曲目表改为 4 列（隐藏 TRACE / TOP 10 / STREAMING / WEEKS），章节头与轨迹脚注纵向排列；≤900px 隐藏 TRACE / TOP 10 / STREAMING。
+
+### Data notes
+
+- 数据文件与管线零改动：`songs.json`（3,546 首）、`chart.json`、`hot100_archive.json`、`streaming.json`、`milestones.json` 与 v0.9 完全一致。
+- 艺人页不聚合总点数 / 平均 / 份额等派生指标；不引入 54 首 streaming-only 曲目。
+
 ## [0.9.0] - 2026-12-16
 
 ### Added

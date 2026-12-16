@@ -29,6 +29,16 @@ const router = createRouter({
       component: () => import('@/pages/SongPage.vue'),
     },
     {
+      path: '/artists',
+      name: 'artists',
+      component: () => import('@/pages/ArtistsPage.vue'),
+    },
+    {
+      path: '/artists/:id',
+      name: 'artist',
+      component: () => import('@/pages/ArtistPage.vue'),
+    },
+    {
       path: '/methodology',
       name: 'methodology',
       component: () => import('@/pages/MethodologyPage.vue'),

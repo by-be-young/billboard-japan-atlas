@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue
 import { useRouter } from 'vue-router'
 import SongCover from './SongCover.vue'
 import { chart, milestones, songList } from '@/lib/data'
+import { artistList } from '@/lib/artists'
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
@@ -118,6 +119,15 @@ const results = computed(() => {
     .slice(0, 10)
 })
 
+const artistMatches = computed(() => {
+  const q = normalize(query.value)
+  if (!q) return []
+  const tokens = q.split(' ')
+  return artistList
+    .filter((artist) => tokens.every((token) => normalize(artist.name).includes(token)))
+    .slice(0, 3)
+})
+
 watch(query, () => {
   active.value = 0
 })
@@ -146,6 +156,11 @@ function close() {
 function go(entry: SearchEntry) {
   close()
   router.push(`/songs/${entry.id}`)
+}
+
+function goArtist(artistId: string) {
+  close()
+  router.push(`/artists/${artistId}`)
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -203,6 +218,30 @@ onBeforeUnmount(() => {
           <div class="palette-caption">
             <span>{{ query ? 'SEARCH RESULTS' : 'QUICK ENTRY' }}</span>
             <span>{{ results.length }} ITEMS</span>
+          </div>
+
+          <div v-if="artistMatches.length" class="palette-artists">
+            <span class="palette-artists-label">ARTIST / 艺人</span>
+            <button
+              v-for="artist in artistMatches"
+              :key="artist.id"
+              type="button"
+              class="palette-item palette-artist"
+              @click="goArtist(artist.id)"
+            >
+              <span class="artist-initial" aria-hidden="true">{{ artist.name.slice(0, 1) }}</span>
+              <span class="item-copy">
+                <strong>{{ artist.name }}</strong>
+                <small>艺人主页 · {{ artist.chartedCount }} 首在榜 · 收录 {{ artist.totalSongs }} 首</small>
+              </span>
+              <span v-if="artist.peak" class="item-meta">
+                <small>PEAK</small>
+                <strong>#{{ artist.peak }}</strong>
+              </span>
+              <svg class="item-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M5 12h13M13 6l6 6-6 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
           </div>
 
           <div class="palette-results" role="listbox">
@@ -348,6 +387,49 @@ kbd {
 .palette-results {
   overflow-y: auto;
   padding: 4px 8px 8px;
+}
+
+.palette-artists {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 8px 8px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.palette-artists-label {
+  padding: 6px 12px 4px;
+  color: var(--chrome-600);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.14em;
+}
+
+.palette-artist {
+  background: rgba(230, 36, 95, 0.045);
+}
+
+.palette-artist:hover {
+  background: rgba(230, 36, 95, 0.1);
+}
+
+.palette-artist:hover .item-arrow {
+  opacity: 1;
+}
+
+.artist-initial {
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: linear-gradient(135deg, rgba(230, 36, 95, 0.18), rgba(10, 167, 199, 0.18));
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1;
 }
 
 .palette-item {

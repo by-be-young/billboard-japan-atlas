@@ -90,6 +90,7 @@ onMounted(() => {
             </RouterLink>
             <RouterLink to="/charts" class="btn btn-ghost">浏览本周 Hot 100</RouterLink>
             <RouterLink to="/streaming" class="btn btn-ghost">浏览本周流媒榜</RouterLink>
+            <RouterLink to="/artists" class="btn btn-ghost">浏览艺人图谱</RouterLink>
           </div>
 
           <div class="hero-meta">

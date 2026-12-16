@@ -7,6 +7,7 @@ import RankChart from '@/components/RankChart.vue'
 import PointsTrace from '@/components/PointsTrace.vue'
 import DeltaBadge from '@/components/DeltaBadge.vue'
 import { basisLabel, chart, milestones, regimeMeta, songList, songMap, statusById } from '@/lib/data'
+import { artistByName } from '@/lib/artists'
 import { streaming, streamingFact, streamingTrace } from '@/lib/streaming'
 import { formatDate, formatNumber } from '@/lib/format'
 import type { MilestoneEvent } from '@/lib/types'
@@ -32,6 +33,7 @@ const events = computed<MilestoneEvent[]>(() =>
   ),
 )
 const weeksEvents = computed(() => events.value.filter((event) => event.weeks !== null))
+const artistProfile = computed(() => artistByName.get(artist.value))
 const hasHistory = computed(() => Boolean(song.value?.has_history))
 const highest = computed(() => song.value?.status_highest ?? status.value?.highest ?? null)
 const highestLabel = computed(() => (highest.value ? `${highest.value}億` : null))
@@ -195,7 +197,14 @@ onMounted(() => {
                 <span class="badge badge-cold">ALT / ID {{ id.replace('s_', '').slice(0, 6) }}</span>
               </div>
               <h1>{{ title }}</h1>
-              <p class="song-artist">{{ artist }}</p>
+              <p class="song-artist">
+                <RouterLink
+                  v-if="artistProfile"
+                  :to="`/artists/${artistProfile.id}`"
+                  class="artist-link"
+                >{{ artist }}</RouterLink>
+                <template v-else>{{ artist }}</template>
+              </p>
 
               <div class="song-stat-grid">
                 <div>
@@ -221,6 +230,7 @@ onMounted(() => {
               </div>
 
               <div class="song-actions">
+                <RouterLink v-if="artistProfile" :to="`/artists/${artistProfile.id}`" class="btn btn-ghost">艺人主页</RouterLink>
                 <RouterLink to="/charts" class="btn btn-ghost">Hot 100 周榜</RouterLink>
                 <RouterLink to="/streaming" class="btn btn-ghost">流媒周榜</RouterLink>
                 <a v-if="song?.source" :href="song.source" target="_blank" rel="noreferrer" class="link-arrow">
@@ -720,6 +730,18 @@ onMounted(() => {
   margin-top: 12px;
   color: var(--chrome-400);
   font-size: clamp(14px, 1.6vw, 18px);
+}
+
+.song-artist .artist-link {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 5px;
+  transition: color var(--motion-fast), text-decoration-color var(--motion-fast);
+}
+
+.song-artist .artist-link:hover {
+  color: var(--magenta);
+  text-decoration-color: var(--magenta);
 }
 
 .song-stat-grid {
