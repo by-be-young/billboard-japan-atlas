@@ -23,7 +23,7 @@ const pad = 3
 const maxRank = 100
 
 /**
- * A 259-week series squeezed into ~96px is denser than one sample per pixel.
+ * A long series squeezed into ~96px is denser than one sample per pixel.
  * Bucket values into ~2px slots and keep each bucket's best (lowest) rank so
  * peaks survive while the line stays legible. Short series pass through as-is.
  */

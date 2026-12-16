@@ -53,7 +53,7 @@ function areaPath(segment: Array<{ x: number; y: number }>) {
 
 const gridRanks = [1, 10, 25, 50, 75, 100]
 const activePoint = computed(() => (active.value === null ? null : points.value[active.value]))
-/** 259-week windows are dense: keep the line clean and only mark the peak weeks and latest week. */
+/** long windows are dense: keep the line clean and only mark the peak weeks and latest week. */
 const dense = computed(() => props.dates.length > 60)
 const peakRank = computed(() => {
   const valid = props.ranks.filter((rank): rank is number => rank !== null)

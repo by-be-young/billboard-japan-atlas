@@ -2,11 +2,11 @@
 
 > 把 Billboard JAPAN 的榜单，折叠成一片可以漫游的星系。
 
-**当前状态：v0.10.0 艺人索引与艺人档案已上线。** 新增 `/artists` 艺人图谱与 `/artists/:id` 艺人档案：按官方署名聚合 **960 位艺人**（Hot 100 在榜 801 / 冠军艺人 59 / 流媒体里程碑艺人 233），每位艺人呈现全部收录曲目、代表作轨迹、名次轨迹（`RankChart` + `PointsTrace`）与流媒体里程碑；全站导航、首页、单曲页与搜索面板均已接入。Hot 100 与 Streaming Songs 各 **259 周**（2022-01-05 → 2026-12-16）、单曲档案 3,546 首保持完整。里程碑 3D 阶梯与分组列表收录 **507 条已算周数突破事件**。
+**当前状态：v0.11.0 数据窗口回溯至 2019 已上线。** Hot 100 与 Streaming Songs 连续归档扩展为 **416 周（2019-01-02 → 2026-12-16，无缺口）**；单曲档案 **5,643 首**（5,238 首带 416 周轨迹）；艺人档案 **1,671 位**（在榜 1,555 / 冠军 84 / 里程碑 234）；里程碑可算周数事件 **635 条**。周榜、流媒榜、里程碑页与艺人档案均按新窗口动态读取。
 
 - 在线站点：`https://by-be-young.github.io/billboard-japan-atlas/`（GitHub Actions 自动部署）
 - 仓库：`https://github.com/by-be-young/billboard-japan-atlas`
-- 设计文档：`docs/01`—`docs/22`
+- 设计文档：`docs/01`—`docs/23`
 - 非商业粉丝项目，与 Billboard JAPAN / 株式会社阪神コンテンツリンク无关联。
 
 ---
@@ -21,36 +21,36 @@
 
 首版不接后端、不运行时爬取。构建时读取 `src/data/*.json`，Vite 产出纯静态站点；Three.js 场景按需异步加载。
 
-### 数据概览（v0.10）
+### 数据概览（v0.11）
 
 | 数据 | 规模 | 说明 |
 | --- | --- | --- |
-| Hot 100 周榜 | **259 周** | 2022-01-05 至 2026-12-16，与 Streaming Songs 同窗，连续无缺口，固定快照 |
-| Hot 100 归档 `hot100_archive.json`（schema 1） | 259 周 × 100 行 / **2,931 首** | 每周官方名次 / 点数 / 上期排位 / NEW / 累计在榜周数；独立懒加载，仅周榜页加载 |
-| Streaming Songs 周榜 | **259 周** | 2022-01-05 至 2026-12-16，每周 100 行，含上期排位、官方 NEW 与 chart-in |
-| Streaming Songs 归档 `streaming.json` | 259 周 × 100 行 / **1,493 首** | 曲目窗口事实（峰值 / 峰值周 / 最长连续 / 回榜 / Top3 / Top10），周榜页任意切换 |
-| 单曲档案 | **3,546 首** | 2,931 首带 259 周稀疏轨迹，615 首仅状态/事件 |
-| 艺人档案（前端聚合） | **960 位** | 按官方署名精确分组：Hot 100 在榜 801 位 / 冠军艺人 59 位 / 有里程碑事件 233 位 |
-| 双榜覆盖 | 1,421 首双榜在榜 | 1,510 首仅 Hot 100；54 首仅流媒体专属（不入 `songs.json`） |
+| Hot 100 周榜 | **416 周** | 2019-01-02 至 2026-12-16，与 Streaming Songs 同窗，连续无缺口，固定快照 |
+| Hot 100 归档 `hot100_archive.json`（schema 1） | 416 周 × 100 行 / **5,238 首** | 每周官方名次 / 点数 / 上期排位 / NEW / 累计在榜周数；独立懒加载，仅周榜页加载 |
+| Streaming Songs 周榜 | **416 周** | 2019-01-02 至 2026-12-16，每周 100 行，含上期排位、官方 NEW 与 chart-in |
+| Streaming Songs 归档 `streaming.json` | 416 周 × 100 行 / **2,474 首** | 曲目窗口事实（峰值 / 峰值周 / 最长连续 / 回榜 / Top3 / Top10），周榜页任意切换 |
+| 单曲档案 | **5,643 首** | 5,238 首带 416 周稀疏轨迹，405 首仅状态/事件 |
+| 艺人档案（前端聚合） | **1,671 位** | 按官方署名精确分组：Hot 100 在榜 1,555 位 / 冠军艺人 84 位 / 有里程碑事件 234 位 |
+| 双榜覆盖 | 2,194 首双榜在榜 | 3,044 首仅 Hot 100；243 首仅流媒体专属（不入 `songs.json`） |
 | 官方里程碑索引 | 1,050 首 / 337 位艺人 | 官方专题页 5087，记录最高档 |
 | 带日期突破事件 | **810 条** | 13 条单曲稿明示 + 106 篇周报解析；全部归属到 `songs.json` 曲目 |
-| 可算周数事件 | **507 条** | `official_stated` 13 / `official_chart` 212 / `computed_chart` 282 |
-| 待补全周数事件 | 303 条 | 后续随周报与 Streaming Songs 周榜更新补全，界面显示 `—` |
-| Streaming Songs 锚点 | 259 周 | 2022-01-05 至 2026-12-16，读取官方 `チャートイン` |
+| 可算周数事件 | **635 条** | `official_stated` 13 / `official_chart` 212 / `computed_chart` 410 |
+| 待补全周数事件 | 175 条 | 后续随周报与 Streaming Songs 周榜更新补全，界面显示 `—` |
+| Streaming Songs 锚点 | 416 周 | 2019-01-02 至 2026-12-16，读取官方 `チャートイン` |
 
-最新周：**2026-12-16（ISO 第 51 周）**。Hot 100 当周 21 首新进、21 首离开、Top 10 留存 5 席、换手率 21%（#1「KEY TERUYA2 〜キテルヤツ〜」/ KEY TO LIT）；Streaming Songs 当周 6 首新进、6 首离开、Top 10 留存 8 席、换手率 6%（#1 Yes! 東京 / EBiDAN）。259 周 Hot 100 共 148 首冠军曲：アイドル / YOASOBI 22 周居首，Bling-Bang-Bang-Born / Creepy Nuts 19 周、IRIS OUT / 米津玄師 14 周随后。完整覆盖率与校验记录见 [docs/19](docs/19-流媒体周榜收录与单曲页整合.md) 与 [docs/20](docs/20-Hot100历史归档扩展与按需加载.md)。
+最新周：**2026-12-16（ISO 第 51 周）**。Hot 100 当周 21 首新进、21 首离开、Top 10 留存 5 席、换手率 21%（#1「KEY TERUYA2 〜キテルヤツ〜」/ KEY TO LIT）；Streaming Songs 当周 6 首新进、6 首离开、Top 10 留存 8 席、换手率 6%（#1 Yes! 東京 / EBiDAN）。416 周 Hot 100 共 270 首冠军曲：アイドル / YOASOBI 22 周居首，Bling-Bang-Bang-Born / Creepy Nuts 19 周、IRIS OUT / 米津玄師 14 周随后。完整覆盖率与校验记录见 [docs/19](docs/19-流媒体周榜收录与单曲页整合.md)、[docs/20](docs/20-Hot100历史归档扩展与按需加载.md) 与 [docs/23](docs/23-数据窗口回溯至2019与后续检查计划.md)。
 
 ## 2. 页面
 
 | 路由 | 页面 | 重点 |
 | --- | --- | --- |
-| `/` | 首页 | 黑胶奇点 3D、259 周周榜脉冲、当前冠军与 Top 10、里程碑入口、方法论入口 |
-| `/charts` | 周榜 | **259 周 Hot 100 归档切换**（时间轨道 / ← → / 键盘 / 深链 `#/charts?week=YYYY-MM-DD`，最早 2022-01-05）、rank skyline、筛选/搜索、100 行表、259 周趋势、自身点数轨迹 |
-| `/streaming` | 流媒榜 | **259 周 Streaming Songs 归档切换**（时间轨道 / ← → / 键盘 / 深链 `#/streaming?week=YYYY-MM-DD`）、摘要条（新进 / 离开 / Top 10 留存 / 换手率）、rank skyline、PEAK / WKS / MOVE / 259 周 TRACE、筛选与搜索 |
-| `/milestones` | 里程碑 | 3D 发光阶梯、**507 条已算周数突破事件**（全部 / 官方证据 / 官方明示 / 在榜推算筛选）、810 条周数事件库、1–13 億分布、1,050 首索引 |
-| `/artists` | 艺人图谱 | 960 位艺人索引、领衔艺人 spotlight、搜索、5 种排序、限高滚动卡片网格 |
+| `/` | 首页 | 黑胶奇点 3D、416 周周榜脉冲、当前冠军与 Top 10、里程碑入口、方法论入口 |
+| `/charts` | 周榜 | **416 周 Hot 100 归档切换**（时间轨道 / ← → / 键盘 / 深链 `#/charts?week=YYYY-MM-DD`，最早 2019-01-02）、rank skyline、筛选/搜索、100 行表、416 周趋势、自身点数轨迹 |
+| `/streaming` | 流媒榜 | **416 周 Streaming Songs 归档切换**（时间轨道 / ← → / 键盘 / 深链 `#/streaming?week=YYYY-MM-DD`）、摘要条（新进 / 离开 / Top 10 留存 / 换手率）、rank skyline、PEAK / WKS / MOVE / 416 周 TRACE、筛选与搜索 |
+| `/milestones` | 里程碑 | 3D 发光阶梯、**635 条已算周数突破事件**（全部 / 官方证据 / 官方明示 / 在榜推算筛选）、810 条周数事件库、1–13 億分布、1,050 首索引 |
+| `/artists` | 艺人图谱 | 1,671 位艺人索引、领衔艺人 spotlight、搜索、5 种排序、限高滚动卡片网格 |
 | `/artists/:id` | 艺人档案 | 渐变大字 hero、8 格统计、轨道视觉、代表作轨迹（名次 + 点数）、收录曲目表、流媒体里程碑列表 |
-| `/songs/:id` | 单曲档案 | Rank Orbit 3D、259 周 Hot 100 名次/点数双图、**流媒体周榜轨迹与周记录**、窗口聚合事实、带日期突破事件列表、相关单曲（含流媒体专属曲）、歌手名链接到艺人主页 |
+| `/songs/:id` | 单曲档案 | Rank Orbit 3D、416 周 Hot 100 名次/点数双图、**流媒体周榜轨迹与周记录**、窗口聚合事实、带日期突破事件列表、相关单曲（含流媒体专属曲）、歌手名链接到艺人主页 |
 | `/methodology` | 统计口径 | 数据源、流媒体周榜口径、五种周数、S1/S2/S3 断点、状态与事件、数据概览 |
 | `/:pathMatch(.*)*` | 404 | 轨道之外 |
 
@@ -81,10 +81,10 @@ python scripts/fetch_seed_data.py
 
 脚本只用 Python 标准库，带 4 次重试、递增退避和 `Connection: close`。管线做五件事：
 
-1. 沿 Hot 100 页面 `＜ LastWeek` 链回溯到窗口起点（`WINDOW_START = 2022-01-05` / `WINDOW_END = 2026-12-16`，缺周直接抛异常；259 周无缺口）。历史周页面用「榜单周三 + 5 天」的周一 selector 访问；官方并列页（2023-11-22 两首 #69）按原值保留；
+1. 沿 Hot 100 页面 `＜ LastWeek` 链回溯到窗口起点（`WINDOW_START = 2019-01-02` / `WINDOW_END = 2026-12-16`，缺周直接抛异常；416 周无缺口）。历史周页面用「榜单周三 + 5 天」的周一 selector 访问；官方并列页（2023-11-22 两首 #69）按原值保留；
 2. 抓周报搜索 JSON（`search_word=ストリーミングまとめ`）并按行状态机解析突破事件与日期；
 3. 遍历 `STREAMING_START → STREAMING_END` 每个周三补齐 Streaming Songs 周页（selector 参数 = 榜单周三 + 5 天，校验页面 `YYYY/MM/DD 公開`），读取名次、上期排位、官方 NEW 与 `チャートイン：N`，产出 `streaming.json`（schema 1：coverage / summary / weekly / songs / archive / entries）；
-4. 按 `official_stated → official_chart → computed_chart → unresolved` 决策链解析周数，跑 `predicted = prev_weeks + 1` 恒等式校验（本期 214/214 通过），写出 `src/data/chart.json`（schema 3）、`src/data/hot100_archive.json`（schema 1，259 周 × 100 行逐周归档）、`src/data/songs.json`（schema 2）与 `src/data/milestones.json`；
+4. 按 `official_stated → official_chart → computed_chart → unresolved` 决策链解析周数，跑 `predicted = prev_weeks + 1` 恒等式校验（本期 215/215 通过），写出 `src/data/chart.json`（schema 3）、`src/data/hot100_archive.json`（schema 1，416 周 × 100 行逐周归档）、`src/data/songs.json`（schema 2）与 `src/data/milestones.json`；
 5. 写出 `src/data/streaming.json`。
 
 原始 HTML 与 JSON 缓存在 `.cache/billboard/`（已 gitignore），重复运行优先读缓存。首轮补齐历史周可用 `.preview/prefetch_streaming.py`、`.preview/prefetch_hot100.py` 并行预热缓存（原子写入 + 单页校验）。
@@ -175,6 +175,7 @@ billboard-japan-atlas/
 | [21 里程碑阶梯全量事件与表格流线图优化](docs/21-里程碑阶梯全量事件与表格流线图优化.md) | 507 条里程碑事件全量阶梯与依据筛选、长表格限高滚动与吸顶表头、sparkline / 名次图 / 点数图降密、周切换路由 key 修复、验收记录 |
 
 | [22 艺人索引与艺人档案页](docs/22-艺人索引与艺人档案页.md) | 艺人聚合口径、FNV-1a 艺人 ID、`/artists` 与 `/artists/:id` 页面、全站入口、响应式与验收记录 |
+| [23 数据窗口回溯至 2019 与后续检查计划](docs/23-数据窗口回溯至2019与后续检查计划.md) | 2019–2021 官方周页采集、416 周归档、数据快照变化、快速版上线与后续检查计划 |
 
 ## 8. 合规与许可
 
@@ -188,4 +189,4 @@ billboard-japan-atlas/
 
 ---
 
-版本：`v0.10.0` · 数据快照：`2026-12-16`（管线运行 2026-12-16）
+版本：`v0.11.0` · 数据快照：`2026-12-16`（管线运行 2026-12-16）

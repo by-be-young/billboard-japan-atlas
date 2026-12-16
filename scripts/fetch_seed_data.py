@@ -5,8 +5,8 @@ v0.8 pipeline (no backend, auditable, cache-first):
 
 1. Hot 100 weekly charts
    - Starts at the newest chart (no query params) and walks backwards through
-     the official "＜ LastWeek" link until the window start (2022-01-05),
-     covering the same 259-week window as the Streaming Songs archive.
+     the official "＜ LastWeek" link until the window start (2019-01-02),
+     covering the same 416-week window as the Streaming Songs archive.
    - Every raw HTML page is cached under .cache/billboard/hot100_<date>.html.
 
 2. Streaming milestone events
@@ -21,7 +21,7 @@ v0.8 pipeline (no backend, auditable, cache-first):
                              read the official "チャートイン：N"
        c. computed_chart   — the song is not on that week's chart, but has an
                              official chart-in anchor within the contiguous
-                             Streaming Songs window (2022-01-05 → 2026-12-16).
+                             Streaming Songs window (2019-01-02 → 2026-12-16).
                              chart-in only advances on weeks on chart, so the
                              value at the last charted week before the event is
                              the chart-in at the milestone week. Validated on
@@ -79,9 +79,9 @@ SEARCH_URL = (
 )
 SPECIAL_URL = "https://www.billboard-japan.com/special/detail/5087"
 
-WINDOW_START = "2022-01-05"  # oldest Hot 100 week kept in the window (inclusive)
+WINDOW_START = "2019-01-02"  # oldest Hot 100 week kept in the window (inclusive)
 WINDOW_END = "2026-12-16"  # newest Hot 100 week pinned for this release (the site is a snapshot)
-STREAMING_START = "2022-01-05"  # contiguous Streaming Songs coverage start (archive window)
+STREAMING_START = "2019-01-02"  # contiguous Streaming Songs coverage start (archive window)
 STREAMING_END = "2026-12-16"  # newest Streaming Songs week
 SUMMARY_KEYWORD = "ストリーミングまとめ"
 
@@ -283,7 +283,7 @@ def load_hot100_window() -> list[dict[str, Any]]:
             print(f"  note: {expected} selector returned {chart['date']}")
             (CACHE / f"hot100_{chart['date']}.html").write_text(page, encoding="utf-8")
         charts.append(chart)
-        if len(charts) > 400:
+        if len(charts) > 500:
             raise RuntimeError("LastWeek walk did not terminate")
 
     by_date: dict[str, dict[str, Any]] = {}
@@ -1468,7 +1468,7 @@ def main() -> None:
     print("5/5 writing JSON")
     write_json("chart.json", chart_payload)
     # v0.8: the full per-week archive lives in its own lazy-loaded file so the
-    # 259-week Hot 100 archive never enters the main bundle.
+    # 416-week Hot 100 archive never enters the main bundle.
     write_json("hot100_archive.json", {"schema": 1, **archive})
     write_json("streaming.json", streaming_payload)
 

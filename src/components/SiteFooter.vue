@@ -54,7 +54,7 @@ import { formatDate } from '@/lib/format'
         非商业性粉丝项目。Billboard JAPAN 名称、榜单与相关数据版权归其权利人所有；本站展示可复核的事实字段与短引，
         署名 Billboard JAPAN。
       </p>
-      <span>Vue 3 · Three.js · Static-first / v0.10.0</span>
+      <span>Vue 3 · Three.js · Static-first / v0.11.0</span>
     </div>
   </footer>
 </template>

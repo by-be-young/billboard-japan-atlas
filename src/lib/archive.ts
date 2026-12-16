@@ -35,7 +35,7 @@ export interface WeekChart {
 }
 
 const pulseByDate = new Map(chart.weekly.map((pulse) => [pulse.date, pulse]))
-/** Separate JSON (schema 1) so the 259-week archive stays out of the main chunk. */
+/** Separate JSON (schema 1) so the 416-week archive stays out of the main chunk. */
 const archive = archiveJson as unknown as Hot100ArchiveData
 
 /**

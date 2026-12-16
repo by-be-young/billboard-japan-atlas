@@ -2,6 +2,25 @@
 
 本项目从设计阶段开始记录。格式参考 Keep a Changelog，版本遵循 SemVer。
 
+## [0.11.0] - 2026-12-16
+
+### Added
+
+- **数据窗口回溯至 2019**：Hot 100 与 Streaming Songs 连续归档由 259 周扩展为 **416 周（2019-01-02 → 2026-12-16，无缺口）**；新增 2019–2021 共 157 周 × 2 榜官方页面缓存与校验（`.preview/prefetch_2019.py`，314/314 通过）。
+- 文档 23（含后续检查计划）。
+
+### Changed
+
+- `scripts/fetch_seed_data.py`：`WINDOW_START` 与 `STREAMING_START` 改为 `2019-01-02`，LastWeek 回溯上限 400 → 500。
+- 数据快照：单曲档案 3,546 → **5,643 首**（带 416 周轨迹 5,238 首）；Streaming Songs 曲目 1,493 → **2,474 首**（streaming-only 243 首）；艺人档案 960 → **1,671 位**（在榜 1,555 / 冠军 84 / 里程碑 234）；冠军曲 148 → **270 首**；首周 2019-01-02 #1「Lemon」/ 米津玄師。
+- 里程碑可算周数事件 507 → **635 条**（官方明示 13 / 官方 chart-in 212 / 在榜推算 410）；待补全 175 条。
+- 版本号统一为 `0.11.0`（package.json、package-lock、页脚）；前端注释旧「259 周」表述同步更新。
+
+### Data notes
+
+- `chart.json` 261,378 B；`hot100_archive.json` 1,024,285 B；`streaming.json` 1,483,200 B；`songs.json` 3,152,246 B；`milestones.json` 550,017 B。
+- 本轮为快速版：typecheck 与 build 通过，页面完整回归列入 `docs/23` 后续检查计划。
+
 ## [0.10.0] - 2026-12-16
 
 ### Added

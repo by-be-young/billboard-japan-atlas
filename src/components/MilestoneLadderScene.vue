@@ -112,7 +112,7 @@ function rebuild() {
     dataGroup.add(ring)
   }
 
-  // All 507 resolved events are rendered with shared geometry and one material per colour band,
+  // All resolved events are rendered with shared geometry and one material per colour band,
   // one merged LineSegments for stems and one Points cloud for glows — keeps draw calls low.
   const boxGeometry = new three.BoxGeometry(0.36, 0.11, 0.36)
   const materials = new Map<number, ThreeTypes.MeshStandardMaterial>()
