@@ -9,7 +9,7 @@ const basisItems = [
     id: 'official_stated',
     label: '官方明示',
     jp: 'official_stated',
-    text: '单曲稿原文直接写「チャートインN週目」。置信度最高，13 条 featured 均以此为准。',
+    text: '单曲里程碑专稿原文直接写「チャートインN週目」，涵盖突破主事件与专稿内回顾的阶梯档位。',
     tone: 'hot',
   },
   {
@@ -23,7 +23,7 @@ const basisItems = [
     id: 'computed_chart',
     label: '在榜周推算',
     jp: 'computed_chart',
-    text: '突破周取该曲最近一次官方在榜周的 chart-in，chart-in 随在榜周递增；本期用官方在榜事件反推 207/207 一致。',
+    text: '突破周取该曲最近一次官方在榜周的 chart-in，chart-in 随在榜周递增，并与官方在榜事件逐条校验。',
     tone: 'amber',
   },
   {
@@ -272,7 +272,9 @@ onMounted(() => {
               <span class="badge badge-mint">EVENT</span>
               <h3>有日期，可算周数</h3>
               <p>
-                来自 {{ milestones.summary.articles.featured }} 篇单曲稿与 {{ milestones.summary.articles.weekly_surveys }}
+                来自 {{ formatNumber(milestones.summary.articles.individual_articles) }} 篇单曲里程碑专稿（含
+                {{ milestones.summary.articles.featured }} 条人工核验 featured 事件）与
+                {{ milestones.summary.articles.weekly_surveys }}
                 篇《ストリーミングまとめ》周报：{{ formatNumber(milestones.summary.events) }} 条带日期事件，其中
                 {{ formatNumber(milestones.summary.events_with_weeks) }} 条算出了周数。
               </p>
@@ -314,7 +316,7 @@ onMounted(() => {
               <span>带日期突破事件</span>
               <strong>{{ formatNumber(milestones.summary.events) }} 条</strong>
               <p>
-                {{ milestones.summary.articles.featured }} 篇单曲稿 +
+                {{ milestones.summary.articles.individual_articles }} 篇单曲专稿 +
                 {{ milestones.summary.articles.weekly_surveys }} 篇周报解析
               </p>
             </div>

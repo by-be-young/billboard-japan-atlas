@@ -137,22 +137,113 @@ def norm_base(value: str) -> str:
     return re.sub(r"[\s・･\-—–_/]+", "", value)
 
 
+# Cross-script / stage-name aliases used by official news credits.  Keys and
+# values are already stripped of spaces and punctuation by _artist_part_key().
+ARTIST_ALIASES = {
+    "ジミン": "jimin",
+    "jimin": "jimin",
+    "ジョングク": "jungkook",
+    "jungkook": "jungkook",
+    "ロゼ": "rose",
+    "rose": "rose",
+    "rosé": "rose",
+    "ブルーノマーズ": "brunomars",
+    "brunomars": "brunomars",
+    "ザキッドラロイ": "thekidlaroi",
+    "thekidlaroi": "thekidlaroi",
+    "ザキッドラロイxジャスティンビーバー": "justinbieber&thekidlaroi",
+    "ジャスティンビーバー": "justinbieber",
+    "justinbieber": "justinbieber",
+    "ビリーアイリッシュ": "billieeilish",
+    "billieeilish": "billieeilish",
+    "エドシーラン": "edsheeran",
+    "edsheeran": "edsheeran",
+    "テイラースウィフト": "taylorswift",
+    "taylorswift": "taylorswift",
+    "アリアナグランデ": "arianagrande",
+    "arianagrande": "arianagrande",
+    "デュアリパ": "dualipa",
+    "dualipa": "dualipa",
+    "コールドプレイ": "coldplay",
+    "coldplay": "coldplay",
+    "マルーン5": "maroon5",
+    "maroon5": "maroon5",
+}
+
+
+def _artist_part_key(part: str) -> str:
+    value = unicodedata.normalize("NFKC", part).lower()
+    value = re.sub(r"[（(][^）)]*[）)]", "", value)
+    value = re.sub(r"[\s・･\-—–_/.,'\"!?！？、。]", "", value)
+    value = value.replace("＆", "&").replace("×", "&").replace("✕", "&")
+    return ARTIST_ALIASES.get(value, value)
+
+
 def artist_identity(artist: str) -> str:
     """Normalised artist identity with parenthetical aliases removed.
 
-    e.g. "Aimer(エメ)" / "BTS (防弾少年団)" compare equal to "Aimer" / "BTS".
+    e.g. "Aimer(エメ)" / "Aimer" compare equal, and collaboration separators
+    (& / ×) plus a small table of cross-script credits (JIMIN / ジミン,
+    ROSÉ / ロゼ) map to the same canonical parts.  A trailing "feat. ..."
+    credit is ignored for identity comparison.
     """
-    stripped = re.sub(r"[（(][^）)]*[）)]", "", artist)
-    return norm(stripped)
+    base = unicodedata.normalize("NFKC", artist or "")
+    base = re.sub(
+        r"\s*(?:-?\s*)?(?:(?:feat|ft)\.\s*|(?:feat|ft)\s+).*$",
+        "",
+        base,
+        flags=re.I,
+    )
+    base = re.sub(r"[（(][^）)]*[）)]", "", base)
+    parts = re.split(r"&|＆|×|✕", base)
+    keys = sorted(_artist_part_key(part) for part in parts if part.strip())
+    return "&".join(keys)
 
 
 def artist_matches(left: str, right: str) -> bool:
-    """True when two credits identify the same artist (exact or alias-parenthetical)."""
+    """True when two credits identify the same artist (exact or alias-normalised)."""
     if norm(left) == norm(right):
         return True
-    base_left = artist_identity(left)
-    base_right = artist_identity(right)
-    return bool(base_left) and base_left == base_right
+    key_left = artist_identity(left)
+    return bool(key_left) and key_left == artist_identity(right)
+
+
+def match_title(value: str) -> str:
+    """Loose title key for article credits: small kana / punctuation / width."""
+    value = unicodedata.normalize("NFKC", value or "").lower()
+    value = value.replace("’", "'").replace("‘", "'")
+    small = str.maketrans(
+        "ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ",
+        "あいうえおつやゆよわアイウエオツヤユヨワ",
+    )
+    value = value.translate(small)
+    return re.sub(r"[\s・･\-—–_/.,'\"!?！？、。]+", "", value)
+
+
+def match_base(value: str) -> str:
+    normalized = unicodedata.normalize("NFKC", value or "")
+    normalized = re.sub(r"\s*[\(（][^\)）]*[\)）]?\s*$", "", normalized)
+    normalized = re.sub(
+        r"\s*(?:-?\s*)?(?:(?:feat|ft)\.\s*|(?:feat|ft)\s+).*$",
+        "",
+        normalized,
+        flags=re.I,
+    )
+    return match_title(normalized)
+
+
+# Article headlines use Japanese translated titles for some Western songs, while
+# the official special / streaming tables use the English title.  Keyed by
+# (match_title(article title), artist_identity(artist)).
+ARTICLE_TITLE_ALIASES = {
+    (match_title("バッド・ガイ"), "billieeilish"): "bad guy",
+    (match_title("ステイ"), "justinbieber&thekidlaroi"): "Stay",
+    (match_title("シェイプ・オブ・ユー"), "edsheeran"): "Shape of You",
+    (
+        match_title("丸ノ内サディスティック"),
+        "椎名林檎",
+    ): "丸の内サディスティック",
+}
 
 
 def song_id(title: str, artist: str) -> str:
@@ -784,7 +875,33 @@ def find_streaming_key(
     hit = unique_artist_match(index["by_title"].get(nt, set()))
     if hit is not None:
         return hit
-    return unique_artist_match(index["by_base"].get(norm_base(title), set()))
+    hit = unique_artist_match(index["by_base"].get(norm_base(title), set()))
+    if hit is not None:
+        return hit
+
+    # Loose spelling variants (small kana, curly apostrophes, punctuation,
+    # feat. parentheses).  Artist identity is still checked for every candidate
+    # and ambiguity stays unresolved.
+    songs = index["songs"]
+    loose_title = match_title(title)
+    loose = [
+        key
+        for key, record in songs.items()
+        if match_title(record["title"]) == loose_title
+        and artist_matches(artist, record["artist"])
+    ]
+    if len(loose) == 1:
+        return loose[0]
+    loose_base_title = match_base(title)
+    loose_base = [
+        key
+        for key, record in songs.items()
+        if match_base(record["title"]) == loose_base_title
+        and artist_matches(artist, record["artist"])
+    ]
+    if len(loose_base) == 1:
+        return loose_base[0]
+    return None
 
 
 def resolve_summary_events(
@@ -908,6 +1025,537 @@ def resolve_summary_events(
             print("   !", line)
         raise RuntimeError("chart-in anchor identity failed; refusing to emit data")
     return resolved
+
+
+# --------------------------------------------------------------------------
+# Individual streaming milestone articles (dailynews search corpus)
+# --------------------------------------------------------------------------
+MILESTONE_SEARCH_KEYS = {
+    "cum": "ストリーミング累計 億回",
+    "toppa": "億回再生突破",
+    "wo": "億回再生を突破",
+    "over": "億回突破 ストリーミング",
+    "kaisai": "億回再生 突破 ストリーミング",
+    **{f"t{n}": f"ストリーミング {n}億回" for n in range(1, 14)},
+}
+MILESTONE_EXCLUDE = (
+    "年間", "上半期", "月間", "今週のストリーミングまとめ",
+    "MV", "ミュージック・ビデオ", "YouTube", "TikTok",
+)
+MILESTONE_TITLE_RE = re.compile(r"^(.+?)「(.+?)」")
+WEEK_TOKEN_RE = re.compile(r"(?P<weeks>\d{1,3})\s*週目")
+PAIR_TOKEN_RE = re.compile(
+    r"(?P<weeks>\d{1,3})\s*週目"
+    r"|(?P<th>\d{1,2})\s*億回"
+    r"|(?P<y>\d{4})年(?P<m>\d{1,2})月(?P<d>\d{1,2})日(?P<kind>付|公開)"
+)
+QUOTE_RE = re.compile(r"「([^「」]+)」")
+
+
+def load_milestone_news() -> list[dict[str, Any]]:
+    """Pull cached dailynews search pages for all milestone keyword families."""
+    CACHE.mkdir(parents=True, exist_ok=True)
+    items: dict[str, dict[str, Any]] = {}
+    for key, keyword in MILESTONE_SEARCH_KEYS.items():
+        word = urllib.parse.quote(keyword)
+        first_raw = fetch(
+            SEARCH_URL.format(word=word, page=1),
+            f"msearch_{key}_p1.json",
+            min_size=10,
+            pause=0.2,
+        )
+        try:
+            first = json.loads(first_raw)
+        except Exception:
+            continue
+        if not isinstance(first, list) or not first:
+            continue
+        page_count = min(int(first[0].get("page_count") or 1), 200)
+        blocks = [first]
+        for page in range(2, page_count + 1):
+            raw = fetch(
+                SEARCH_URL.format(word=word, page=page),
+                f"msearch_{key}_p{page}.json",
+                min_size=10,
+                pause=0.2,
+            )
+            try:
+                payload = json.loads(raw)
+            except Exception:
+                continue
+            if isinstance(payload, list) and payload:
+                blocks.append(payload)
+        for block in blocks:
+            for item in block[0].get("data") or []:
+                items.setdefault(item["id"], item)
+    ordered = sorted(items.values(), key=lambda entry: entry["date"])
+    print(f"  milestone news search items: {len(ordered)} (raw unique)")
+    return ordered
+
+
+def chart_date_from_label(y: int, m: int, d: int, kind: str) -> str | None:
+    """Convert a body date label into the displayed chart Wednesday key.
+
+    "YYYY年M月D日付" is the chart issue label (Monday) → displayed Wednesday
+    is issue - 5 days.  "YYYY年M月D日公開" is the publication Wednesday.
+    """
+    try:
+        value = date_cls(y, m, d)
+    except ValueError:
+        return None
+    if kind == "付":
+        if value.weekday() == 0:
+            return (value - timedelta(days=5)).isoformat()
+        if value.weekday() == 2:
+            return value.isoformat()
+        return None
+    if value.weekday() == 2:
+        return value.isoformat()
+    if value.weekday() == 0:
+        return (value - timedelta(days=5)).isoformat()
+    return None
+
+
+WORK_QUOTE_BEFORE_RE = re.compile(
+    r"(?:アニメ|映画|ドラマ|TV|テレビ|番組|ラジオ|CM|作品|チャンネル|シリーズ|"
+    r"舞台|ゲーム|アプリ|コミック|漫画|小説|イベント|コーナー|プロジェクト|"
+    r"キャンペーン|主題歌|タイアップ|CMソング)\s*$"
+)
+WORK_QUOTE_AFTER_RE = re.compile(
+    r"^\s*の(?:主題歌|オープニング|エンディング|挿入歌|タイアップ|CM|イメージ|"
+    r"オープニングテーマ|エンディングテーマ)"
+)
+
+
+def _is_work_quote(sent: str, match: re.Match[str]) -> bool:
+    """True for work titles (anime / drama / film) quoted alongside songs."""
+    before = sent[max(0, match.start() - 16):match.start()]
+    if WORK_QUOTE_BEFORE_RE.search(before):
+        return True
+    return bool(WORK_QUOTE_AFTER_RE.match(sent[match.end():match.end() + 20]))
+
+
+def extract_week_pairs(
+    text: str, main_title: str, threshold: int
+) -> list[dict[str, Any]]:
+    """Extract (weeks, threshold) pairs plus attached explicit chart dates.
+
+    Lines are treated as paragraphs.  Quoted other-song titles are marked;
+    an other-song subject before the main title's week clause drops the whole
+    sentence (and carries the topic to following "同曲は…" sentences in the
+    same paragraph).  Comparison clauses after a main-song week are removed
+    individually.
+    """
+    pairs: list[dict[str, Any]] = []
+    main_base = match_base(main_title)
+    for raw_line in text.split("\n"):
+        line = raw_line.strip()
+        if not line:
+            continue
+        other_topic = False
+        for raw_sent in re.split(r"(?<=。)|(?<=！)|(?<=？)", line):
+            sent = raw_sent.strip()
+            if not sent:
+                continue
+            matches = list(QUOTE_RE.finditer(sent))
+            main_quote = False
+            other_spans: list[tuple[int, int]] = []
+            for match in matches:
+                if match_base(match.group(1)) == main_base:
+                    main_quote = True
+                elif not _is_work_quote(sent, match):
+                    other_spans.append((match.start(), match.end()))
+            if "週目" not in sent:
+                if main_quote:
+                    other_topic = False
+                elif other_spans:
+                    other_topic = True
+                continue
+            if not main_quote and not other_spans:
+                if other_topic:
+                    continue
+                marked = sent
+            else:
+                if other_spans:
+                    parts: list[str] = []
+                    last = 0
+                    for start, end in other_spans:
+                        parts.append(sent[last:start])
+                        parts.append("《他曲》")
+                        last = end
+                    parts.append(sent[last:])
+                    marked = "".join(parts)
+                else:
+                    marked = sent
+                if main_quote:
+                    other_topic = False
+            clauses = re.split(r"(?<=、)", marked)
+            kept_clauses: list[str] = []
+            drop_sentence = False
+            for clause in clauses:
+                if "《他曲》" in clause:
+                    if not kept_clauses or not (
+                        WEEK_TOKEN_RE.search("".join(kept_clauses))
+                    ):
+                        drop_sentence = True
+                        break
+                    continue
+                kept_clauses.append(clause)
+            if drop_sentence:
+                if not main_quote:
+                    other_topic = True
+                continue
+            cleaned = "".join(kept_clauses)
+            if "週目" not in cleaned:
+                continue
+            tokens: list[tuple[str, Any, int, int]] = []
+            for match in PAIR_TOKEN_RE.finditer(cleaned):
+                if match.group("weeks") is not None:
+                    tokens.append(("w", int(match.group("weeks")), match.start(), match.end()))
+                elif match.group("th") is not None:
+                    tokens.append(("t", int(match.group("th")), match.start(), match.end()))
+                else:
+                    iso = chart_date_from_label(
+                        int(match.group("y")),
+                        int(match.group("m")),
+                        int(match.group("d")),
+                        match.group("kind"),
+                    )
+                    if iso:
+                        tokens.append(("d", iso, match.start(), match.end()))
+            date_tokens = [token for token in tokens if token[0] == "d"]
+            pending_w: tuple[int, int, int] | None = None
+            pending_t: tuple[int, int, int] | None = None
+
+            def emit(weeks: int, th: int, start: int, end: int) -> None:
+                if th < 1 or th > threshold or weeks < 1 or weeks > 500:
+                    return
+                attached = None
+                best_distance = 10**9
+                for _, iso, d_start, d_end in date_tokens:
+                    if d_start >= start:
+                        gap = d_start - end
+                        if gap > 24:
+                            continue
+                    else:
+                        gap = start - d_end
+                        # Only a tightly attached date before the week token
+                        # ("2021年…付チャートで85週目") belongs to the pair;
+                        # earlier dates in a long sentence describe chart entry.
+                        if gap > 14:
+                            continue
+                    if gap < best_distance:
+                        best_distance = gap
+                        attached = iso
+                context = cleaned[max(0, start - 12):end + 24].strip()
+                pairs.append(
+                    {
+                        "weeks": weeks,
+                        "threshold": th,
+                        "date": attached,
+                        "context": context,
+                    }
+                )
+
+            for kind, value, start, end in tokens:
+                if kind == "d":
+                    continue
+                if kind == "w":
+                    if pending_t is not None and start - pending_t[2] <= 45:
+                        emit(value, pending_t[0], pending_t[1], end)
+                        pending_t = None
+                        pending_w = None
+                    else:
+                        pending_t = None
+                        pending_w = (value, start, end)
+                else:
+                    if pending_w is not None and start - pending_w[2] <= 45:
+                        emit(pending_w[0], value, pending_w[1], end)
+                        pending_w = None
+                        pending_t = None
+                    else:
+                        pending_w = None
+                        pending_t = (value, start, end)
+    return pairs
+
+
+def parse_milestone_article(item: dict[str, Any]) -> dict[str, Any] | None:
+    name = item["name"].replace("\n", " ").strip()
+    if "億回" not in name or "ストリーミング" not in name:
+        return None
+    if any(word in name for word in MILESTONE_EXCLUDE):
+        return None
+    match = MILESTONE_TITLE_RE.search(name)
+    if not match:
+        return None
+    artist = re.sub(r"^【[^】]*】", "", match.group(1)).strip()
+    title = match.group(2).strip()
+    tail = name[match.end():]
+    th_match = re.search(r"(\d+)\s*億回", tail)
+    if not th_match:
+        return None
+    threshold = int(th_match.group(1))
+    text = "\n".join(plain_lines(item.get("body", "")))
+    if "ストリーミング" not in text[:400] or "累計" not in text[:600]:
+        return None
+    pairs = extract_week_pairs(text, title, threshold)
+    try:
+        published = datetime.strptime(item["date"][:16], "%Y/%m/%d %H:%M")
+    except ValueError:
+        return None
+    return {
+        "news_id": str(item["id"]),
+        "published": item["date"],
+        "published_at": published,
+        "artist": artist,
+        "title": title,
+        "threshold": threshold,
+        "pairs": pairs,
+        "text": text,
+    }
+
+
+def _seen_week_date(seen: list[tuple[str, int | None]], weeks: int) -> str | None:
+    for day, value in seen:
+        if value == weeks:
+            return day
+    return None
+
+
+def _seen_weeks_near(
+    seen: list[tuple[str, int | None]], weeks: int, pub_date: date_cls, window: int = 12
+) -> str | None:
+    hits: list[tuple[int, str]] = []
+    for day, value in seen:
+        if value != weeks:
+            continue
+        offset = (date_cls.fromisoformat(day) - pub_date).days
+        if -45 <= offset <= window:
+            hits.append((abs(offset), day))
+    hits.sort()
+    return hits[0][1] if hits else None
+
+
+def _seen_weeks_at(seen: list[tuple[str, int | None]], day: str) -> int | None:
+    for seen_day, value in seen:
+        if seen_day == day:
+            return value
+    return None
+
+
+def resolve_milestone_article(
+    parsed: dict[str, Any], charts: dict[str, list[dict[str, Any]]], index: dict[str, Any]
+) -> dict[str, Any]:
+    """Resolve one milestone article into a headline event and ladder events."""
+    title = parsed["title"]
+    artist = parsed["artist"]
+    threshold = parsed["threshold"]
+    pub_date = parsed["published_at"].date()
+    early_hit: str | None = None
+    for date_match in re.finditer(
+        r"(\d{4})年(\d{1,2})月(\d{1,2})日(付|公開)", parsed["text"][:600]
+    ):
+        iso = chart_date_from_label(
+            int(date_match.group(1)),
+            int(date_match.group(2)),
+            int(date_match.group(3)),
+            date_match.group(4),
+        )
+        if not iso:
+            continue
+        offset = (date_cls.fromisoformat(iso) - pub_date).days
+        if -45 <= offset <= 7:
+            early_hit = iso
+            break
+    delta = (pub_date.weekday() - 2) % 7
+    derived_pub = (pub_date - timedelta(days=delta)).isoformat()
+    stream_key = find_streaming_key(title, artist, index)
+    seen = index["songs"][stream_key]["seen"] if stream_key else []
+    stream_title = index["songs"][stream_key]["title"] if stream_key else None
+    stream_artist = index["songs"][stream_key]["artist"] if stream_key else None
+
+    # ---- headline pair (threshold == headline threshold) ----------------
+    head_pairs = [pair for pair in parsed["pairs"] if pair["threshold"] == threshold]
+    by_week: dict[int, list[dict[str, Any]]] = {}
+    for pair in head_pairs:
+        by_week.setdefault(pair["weeks"], []).append(pair)
+    stated_weeks: int | None = None
+    pair_date: str | None = None
+    official_text: str | None = None
+    conflict_weeks: list[int] = sorted(by_week)
+    if len(by_week) == 1:
+        stated_weeks = conflict_weeks[0]
+    elif len(by_week) > 1:
+        dated_weeks = [w for w, ps in by_week.items() if any(p["date"] for p in ps)]
+        if len(dated_weeks) == 1:
+            stated_weeks = dated_weeks[0]
+        else:
+            # Tie-break by the archive weeks on the article's chart date.
+            for candidate in (early_hit, derived_pub):
+                if not candidate:
+                    continue
+                at_candidate = _seen_weeks_at(seen, candidate)
+                if at_candidate in by_week:
+                    stated_weeks = at_candidate
+                    break
+            if stated_weeks is None:
+                near = [w for w in by_week if _seen_weeks_near(seen, w, pub_date)]
+                if len(near) == 1:
+                    stated_weeks = near[0]
+    if stated_weeks is not None:
+        selected = by_week[stated_weeks]
+        pair_date = next((p["date"] for p in selected if p["date"]), None)
+        official_text = next((p["context"] for p in selected if p["context"]), None)
+
+    # ---- headline chart date --------------------------------------------
+    date_basis = ""
+    if pair_date:
+        headline_date, date_basis = pair_date, "explicit_chart_date"
+    elif stated_weeks is not None and seen:
+        matched_date = _seen_weeks_near(seen, stated_weeks, pub_date)
+        if matched_date:
+            headline_date, date_basis = matched_date, "chart_week_match"
+        else:
+            headline_date = ""
+            date_basis = ""
+    else:
+        headline_date, date_basis = "", ""
+    if not headline_date:
+        if early_hit:
+            headline_date, date_basis = early_hit, "body_explicit"
+        else:
+            headline_date, date_basis = derived_pub, "derived_publication"
+
+    # ---- headline weeks + basis -----------------------------------------
+    basis: str | None = None
+    weeks: int | None = None
+    anchor: dict[str, Any] | None = None
+    unresolved_reason: str | None = None
+    if stated_weeks is not None:
+        weeks, basis = stated_weeks, "official_stated"
+    elif headline_date in charts:
+        rows = charts[headline_date]
+        hit = None
+        for row in rows:
+            if norm(row["title"]) == norm(title) and artist_matches(artist, row["artist"]):
+                hit = row
+                break
+        if hit is None:
+            candidates = [
+                row
+                for row in rows
+                if (
+                    match_title(row["title"]) == match_title(title)
+                    or match_base(row["title"]) == match_base(title)
+                )
+                and artist_matches(artist, row["artist"])
+            ]
+            if len(candidates) == 1:
+                hit = candidates[0]
+        if hit is not None:
+            weeks, basis = hit["weeks"], "official_chart"
+            stream_title, stream_artist = hit["title"], hit["artist"]
+        elif stream_key is not None:
+            prior = [(day, value) for day, value in seen if day <= headline_date and value is not None]
+            if prior:
+                anchor_date, anchor_weeks = prior[-1]
+                weeks, basis = anchor_weeks, "computed_chart"
+                anchor = {"date": anchor_date, "weeks": anchor_weeks}
+            else:
+                unresolved_reason = "first_stream_appearance_after_event"
+    else:
+        unresolved_reason = "chart_page_not_published"
+    if weeks is None and unresolved_reason is None:
+        unresolved_reason = (
+            "never_on_streaming_chart_in_window"
+            if stream_key is None
+            else "first_stream_appearance_after_event"
+        )
+
+    headline = {
+        "title": title,
+        "artist": artist,
+        "threshold": threshold,
+        "weeks": weeks,
+        "date": headline_date,
+        "basis": basis,
+        "date_basis": date_basis,
+        "official_text": official_text,
+        "anchor": anchor,
+        "unresolved_reason": unresolved_reason,
+        "stream_title": stream_title,
+        "stream_artist": stream_artist,
+        "article_role": "headline",
+        "conflict_weeks": conflict_weeks if len(conflict_weeks) > 1 else None,
+    }
+
+    # ---- retrospective ladder pairs (threshold < headline threshold) ----
+    ladder_pairs: dict[int, list[dict[str, Any]]] = {}
+    for pair in parsed["pairs"]:
+        if pair["threshold"] >= threshold:
+            continue
+        ladder_pairs.setdefault(pair["threshold"], []).append(pair)
+    head_arch_weeks = _seen_weeks_at(seen, headline_date) if seen else None
+    new_definition = (
+        stated_weeks is not None
+        and head_arch_weeks is not None
+        and stated_weeks != head_arch_weeks
+    )
+    ladder: list[dict[str, Any]] = []
+    for th, pairs in sorted(ladder_pairs.items()):
+        weeks_set = sorted({pair["weeks"] for pair in pairs})
+        if len(weeks_set) != 1:
+            dated = sorted({pair["weeks"] for pair in pairs if pair["date"]})
+            if len(dated) != 1:
+                continue
+            pair_weeks = dated[0]
+        else:
+            pair_weeks = weeks_set[0]
+        selected = next((p for p in pairs if p["weeks"] == pair_weeks), pairs[0])
+        ladder_date = selected["date"]
+        ladder_date_basis = "explicit_chart_date" if ladder_date else ""
+        if not ladder_date and seen and not new_definition:
+            ladder_date = _seen_week_date(seen, pair_weeks)
+            if ladder_date:
+                ladder_date_basis = "chart_week_lookup"
+        if (
+            not ladder_date
+            and stated_weeks is not None
+            and pair_weeks < stated_weeks
+        ):
+            delta_weeks = stated_weeks - pair_weeks
+            if delta_weeks <= 400:
+                ladder_date = (
+                    date_cls.fromisoformat(headline_date) - timedelta(days=7 * delta_weeks)
+                ).isoformat()
+                ladder_date_basis = "derived_from_headline_week"
+        if not ladder_date and seen and new_definition:
+            ladder_date = _seen_week_date(seen, pair_weeks)
+            if ladder_date:
+                ladder_date_basis = "chart_week_lookup"
+        if not ladder_date:
+            continue
+        if ladder_date > headline_date:
+            continue
+        ladder.append(
+            {
+                "title": title,
+                "artist": artist,
+                "threshold": th,
+                "weeks": pair_weeks,
+                "date": ladder_date,
+                "basis": "official_stated",
+                "date_basis": ladder_date_basis,
+                "official_text": selected["context"],
+                "anchor": None,
+                "unresolved_reason": None,
+                "stream_title": stream_title,
+                "stream_artist": stream_artist,
+                "article_role": "ladder",
+                "conflict_weeks": None,
+            }
+        )
+    return {"headline": headline, "ladder": ladder}
 
 
 # --------------------------------------------------------------------------
@@ -1265,9 +1913,17 @@ def main() -> None:
     latest = charts[-1]
     previous = charts[-2]
 
-    print("2/5 weekly streaming surveys")
+    print("2/5 weekly streaming surveys + milestone news search")
     articles = load_summary_articles()
     summary_raw = parse_summary_events(articles)
+    milestone_news = load_milestone_news()
+    milestone_articles = [
+        parsed for item in milestone_news if (parsed := parse_milestone_article(item))
+    ]
+    print(
+        f"  milestone articles parsed: {len(milestone_articles)} "
+        f"(from {len(milestone_news)} search items)"
+    )
 
     print("3/5 Streaming Songs weekly charts + resolution")
     fetch_streaming_window()
@@ -1283,19 +1939,35 @@ def main() -> None:
         "-".join(special_date_match.groups()) if special_date_match else "2026-12-15"
     )
     statuses = parse_special(special_page)
-    status_by_key = {
-        (norm(item["title"]), norm(item["artist"])): item for item in statuses
-    }
     status_by_title: dict[str, list[dict[str, Any]]] = {}
+    status_by_loose: dict[str, list[dict[str, Any]]] = {}
+    status_by_base: dict[str, list[dict[str, Any]]] = {}
     for item in statuses:
         status_by_title.setdefault(norm(item["title"]), []).append(item)
+        status_by_loose.setdefault(match_title(item["title"]), []).append(item)
+        status_by_base.setdefault(match_base(item["title"]), []).append(item)
 
     def find_status(title: str, artist: str) -> dict[str, Any] | None:
-        direct = status_by_key.get((norm(title), norm(artist)))
-        if direct:
-            return direct
-        candidates = status_by_title.get(norm(title), [])
-        return candidates[0] if len(candidates) == 1 else None
+        for key_pool in (
+            status_by_title.get(norm(title), []),
+            status_by_loose.get(match_title(title), []),
+            status_by_base.get(match_base(title), []),
+        ):
+            matched = [item for item in key_pool if artist_matches(artist, item["artist"])]
+            if len(matched) == 1:
+                return matched[0]
+        alias_target = ARTICLE_TITLE_ALIASES.get(
+            (match_title(title), artist_identity(artist))
+        )
+        if alias_target:
+            matched = [
+                item
+                for item in status_by_loose.get(match_title(alias_target), [])
+                if artist_matches(artist, item["artist"])
+            ]
+            if len(matched) == 1:
+                return matched[0]
+        return None
 
     # Hot 100 window lookup for event → song_id (so event songs reuse chart ids).
     window_records = build_song_records(charts, [], [])
@@ -1330,29 +2002,22 @@ def main() -> None:
                 "regime": item["regime"],
                 "cohort": item["cohort"],
                 "source_type": "individual_article",
+                "source_role": "featured",
                 "source": NEWS_URL.format(news_id=item["news_id"]),
                 "official_text": item["official_text"],
                 "confidence": "high",
                 "status_highest": status["highest"] if status else item["threshold"],
             }
         )
-    featured_keys = {
-        (norm(event["title"]), event["threshold"]) for event in featured_events
-    }
 
     summary_events: list[dict[str, Any]] = []
-    duplicates_dropped = 0
     seen_keys: set[tuple[str, int]] = set()
     for raw in sorted(resolved_summary, key=lambda e: (e["chart_date"], e["threshold"])):
-        key = (norm(raw["title"]), raw["threshold"])
-        if key in featured_keys:
-            duplicates_dropped += 1
-            continue
+        sid, status_highest = resolve_song_id(raw["title"], raw["artist"])
+        key = (sid, raw["threshold"])
         if key in seen_keys:
-            duplicates_dropped += 1
             continue
         seen_keys.add(key)
-        sid, status_highest = resolve_song_id(raw["title"], raw["artist"])
         has_weeks = raw["weeks"] is not None
         summary_events.append(
             {
@@ -1379,15 +2044,123 @@ def main() -> None:
                 "status_highest": status_highest,
             }
         )
-    print(
-        f"  events merged: {len(featured_events)} stated + {len(summary_events)} survey "
-        f"(dropped {duplicates_dropped} duplicates)"
-    )
 
+    # ---- individual milestone articles → headline + ladder events -------
+    article_events: list[dict[str, Any]] = []
+    unmatched_articles: list[str] = []
+    stated_conflicts: list[str] = []
+    resolved_roles: Counter[str] = Counter()
+    resolved_basis: Counter[str] = Counter()
+    article_stated_seen: dict[tuple[str, int], tuple[int, str, str]] = {}
+    for parsed in sorted(milestone_articles, key=lambda entry: entry["published"]):
+        status = find_status(parsed["title"], parsed["artist"])
+        if status is None:
+            unmatched_articles.append(f"{parsed['artist']}「{parsed['title']}」({parsed['news_id']})")
+            continue
+        resolved = resolve_milestone_article(parsed, streaming_charts, streaming_index)
+        candidates = [resolved["headline"], *resolved["ladder"]]
+        for ev in candidates:
+            key = (status["id"], ev["threshold"])
+            if ev["basis"] == "official_stated":
+                prev_stated = article_stated_seen.get(key)
+                if prev_stated and prev_stated[0] != ev["weeks"]:
+                    stated_conflicts.append(
+                        f"{status['title']} {ev['threshold']}億: {prev_stated[0]}周({prev_stated[1]}) "
+                        f"vs {ev['weeks']}周({parsed['news_id']})"
+                    )
+                    continue  # keep the earlier published official statement
+                article_stated_seen[key] = (ev["weeks"], parsed["news_id"], ev["date"])
+            has_weeks = ev["weeks"] is not None
+            resolved_roles[ev["article_role"]] += 1
+            resolved_basis[ev["basis"]] += 1
+            article_events.append(
+                {
+                    "song_id": status["id"],
+                    "title": status["title"],
+                    "artist": status["artist"],
+                    "threshold": ev["threshold"],
+                    "label": f"{ev['threshold']}億",
+                    "weeks": ev["weeks"],
+                    "date": ev["date"],
+                    "basis": ev["basis"],
+                    "family": "chart_in" if has_weeks else None,
+                    "regime": regime_for(ev["date"]),
+                    "cohort": "unknown",
+                    "source_type": "individual_article",
+                    "source_role": ev["article_role"],
+                    "source": NEWS_URL.format(news_id=parsed["news_id"]),
+                    "date_basis": ev["date_basis"],
+                    "release_date": None,
+                    "anchor": ev["anchor"],
+                    "stream_title": ev["stream_title"],
+                    "stream_artist": ev["stream_artist"],
+                    "unresolved_reason": ev["unresolved_reason"],
+                    "official_text": ev["official_text"],
+                    "confidence": "high" if ev["basis"] == "official_stated" else (
+                        "medium" if has_weeks else "low"
+                    ),
+                    "status_highest": status["highest"],
+                }
+            )
+    print(
+        f"  milestone article events: {len(article_events)} "
+        f"(roles {dict(resolved_roles)}, basis {dict(resolved_basis)}); "
+        f"unmatched titles: {len(unmatched_articles)}"
+    )
+    if unmatched_articles:
+        print("   unmatched sample:", unmatched_articles[:8])
+    if stated_conflicts:
+        print(f"   stated conflicts skipped: {len(stated_conflicts)}")
+        for line in stated_conflicts[:8]:
+            print("    !", line)
+
+    # ---- unified merge: evidence strength wins on (song_id, threshold) ---
+    basis_rank = {"official_stated": 3, "official_chart": 2, "computed_chart": 1, None: 0}
+    merged: dict[tuple[str, int], dict[str, Any]] = {}
+    merge_stats: Counter[str] = Counter()
+
+    def merge_event(event: dict[str, Any]) -> None:
+        key = (event["song_id"], event["threshold"])
+        old = merged.get(key)
+        if old is None:
+            merged[key] = event
+            merge_stats["added"] += 1
+            return
+        old_rank = basis_rank.get(old.get("basis"), 0)
+        new_rank = basis_rank.get(event.get("basis"), 0)
+        if new_rank > old_rank or (
+            new_rank == old_rank and old.get("weeks") is None and event.get("weeks") is not None
+        ):
+            # keep curated featured metadata if it was equal evidence and curated
+            if old.get("source_role") == "featured" and new_rank == old_rank:
+                merge_stats["duplicate"] += 1
+                return
+            merged[key] = event
+            merge_stats["replaced"] += 1
+            return
+        merge_stats["duplicate"] += 1
+
+    for event in featured_events:
+        merge_event(event)
+    for event in summary_events:
+        merge_event(event)
+    for event in article_events:
+        merge_event(event)
     all_events = sorted(
-        featured_events + summary_events,
+        merged.values(),
         key=lambda event: (event["date"], event["threshold"], event["title"]),
         reverse=True,
+    )
+    status_by_id = {item["id"]: item for item in statuses}
+    for event in all_events:
+        status = status_by_id.get(event["song_id"])
+        if status is not None:
+            event["title"] = status["title"]
+            event["artist"] = status["artist"]
+    print(
+        f"  events merged: {len(featured_events)} featured + {len(summary_events)} survey "
+        f"+ {len(article_events)} article candidates → {len(all_events)} unique "
+        f"({dict(merge_stats)})"
     )
 
     # ---- chart.json ------------------------------------------------------
@@ -1535,7 +2308,7 @@ def main() -> None:
     basis_counter = Counter(event["basis"] for event in all_events)
     unresolved_counter = Counter(
         event.get("unresolved_reason")
-        for event in summary_events
+        for event in all_events
         if event["weeks"] is None
     )
     threshold_rows = []
@@ -1593,6 +2366,20 @@ def main() -> None:
                 "weekly_from": summary_weeks[0] if summary_weeks else None,
                 "weekly_to": summary_weeks[-1] if summary_weeks else None,
                 "featured": len(featured_events),
+                "individual_articles": len(milestone_articles),
+                "individual_matched": len(milestone_articles) - len(unmatched_articles),
+                "individual_headline_events": sum(
+                    1 for event in all_events
+                    if event.get("source_type") == "individual_article"
+                    and event.get("source_role") == "headline"
+                ),
+                "individual_ladder_events": sum(
+                    1 for event in all_events
+                    if event.get("source_type") == "individual_article"
+                    and event.get("source_role") == "ladder"
+                ),
+                "individual_from": milestone_articles[0]["published"][:10].replace("/", "-") if milestone_articles else None,
+                "individual_to": milestone_articles[-1]["published"][:10].replace("/", "-") if milestone_articles else None,
             },
             "streaming_window": {
                 "from": STREAMING_START,

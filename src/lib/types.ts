@@ -167,6 +167,12 @@ export interface MilestonesData {
       weekly_from: string | null
       weekly_to: string | null
       featured: number
+      individual_articles: number
+      individual_matched: number
+      individual_headline_events: number
+      individual_ladder_events: number
+      individual_from: string | null
+      individual_to: string | null
     }
     streaming_window: { from: string; to: string; weeks: number }
     unresolved_reasons: Record<string, number>
