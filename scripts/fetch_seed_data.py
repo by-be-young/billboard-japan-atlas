@@ -137,6 +137,24 @@ def norm_base(value: str) -> str:
     return re.sub(r"[\s・･\-—–_/]+", "", value)
 
 
+def artist_identity(artist: str) -> str:
+    """Normalised artist identity with parenthetical aliases removed.
+
+    e.g. "Aimer(エメ)" / "BTS (防弾少年団)" compare equal to "Aimer" / "BTS".
+    """
+    stripped = re.sub(r"[（(][^）)]*[）)]", "", artist)
+    return norm(stripped)
+
+
+def artist_matches(left: str, right: str) -> bool:
+    """True when two credits identify the same artist (exact or alias-parenthetical)."""
+    if norm(left) == norm(right):
+        return True
+    base_left = artist_identity(left)
+    base_right = artist_identity(right)
+    return bool(base_left) and base_left == base_right
+
+
 def song_id(title: str, artist: str) -> str:
     digest = hashlib.sha1(f"{norm(title)}::{norm(artist)}".encode()).hexdigest()
     return f"s_{digest[:10]}"
@@ -749,16 +767,24 @@ def build_streaming_index(charts: dict[str, list[dict[str, Any]]]) -> dict[str, 
 def find_streaming_key(
     title: str, artist: str, index: dict[str, Any]
 ) -> tuple[str, str] | None:
+    """Find a unique streaming-chart identity for (title, artist).
+
+    Title-only uniqueness is never enough: a same-title song by another artist
+    must stay unresolved instead of borrowing the wrong chart-in weeks.
+    """
     songs = index["songs"]
     nt, na = norm(title), norm(artist)
     if (nt, na) in songs:
         return (nt, na)
-    if len(index["by_title"].get(nt, ())) == 1:
-        return next(iter(index["by_title"][nt]))
-    nb = norm_base(title)
-    if len(index["by_base"].get(nb, ())) == 1:
-        return next(iter(index["by_base"][nb]))
-    return None
+
+    def unique_artist_match(candidates: set[tuple[str, str]]) -> tuple[str, str] | None:
+        matched = [key for key in candidates if artist_matches(artist, songs[key]["artist"])]
+        return matched[0] if len(matched) == 1 else None
+
+    hit = unique_artist_match(index["by_title"].get(nt, set()))
+    if hit is not None:
+        return hit
+    return unique_artist_match(index["by_base"].get(norm_base(title), set()))
 
 
 def resolve_summary_events(
@@ -1346,6 +1372,8 @@ def main() -> None:
                 "date_basis": raw["date_basis"],
                 "release_date": raw["release_date"],
                 "anchor": raw["anchor"],
+                "stream_title": raw.get("stream_title"),
+                "stream_artist": raw.get("stream_artist"),
                 "unresolved_reason": raw["unresolved_reason"],
                 "confidence": "medium" if has_weeks else "low",
                 "status_highest": status_highest,

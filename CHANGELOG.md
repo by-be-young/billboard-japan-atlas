@@ -2,6 +2,19 @@
 
 本项目从设计阶段开始记录。格式参考 Keep a Changelog，版本遵循 SemVer。
 
+## [0.11.1] - 2026-12-17
+
+### Fixed
+
+- **里程碑同名曲误配**：`find_streaming_key` 原先在「全窗口同名曲唯一」时只按歌名兜底，忽略艺人身份，导致尾崎豊《I LOVE YOU》误取クリス・ハート的 41 周。现在按「歌名 + 艺人身份」双重匹配：优先精确规范化 `(title, artist)`，其次在同名候选中只接受艺人身份一致的唯一记录（支持 `Aimer(エメ)` / `BTS (防弾少年団)` 这类括号别名）；艺人身份对不上时 `weeks / basis / anchor` 留空，`unresolved_reason = never_on_streaming_chart_in_window`。
+- 新增 `scripts/test_milestone_identity.py`（7 项 unittest）：覆盖同名不同艺人留空、同名同艺人可算、括号别名可匹配、多艺人同名不猜测，以及已发布 `milestones.json` 中尾崎豊《I LOVE YOU》无周数、所有带 `stream_artist` 的已解析事件艺人身份一致。
+- 里程碑事件输出新增 `stream_title` / `stream_artist` 字段，便于复核匹配来源。
+
+### Changed
+
+- 数据重算：可算周数事件 635 → **620 条**（官方明示 13 / 官方 chart-in 212 / 在榜推算 395）；待补全 175 → **189 条**。共 15 条事件不再借用他人周数（14 条跨艺人误配 + 1 条 ジョングク / Jung Kook 跨文字署名保守留空）。
+- 版本号统一为 `0.11.1`；文档 24；docs/23 增加勘误注记。
+
 ## [0.11.0] - 2026-12-16
 
 ### Added
