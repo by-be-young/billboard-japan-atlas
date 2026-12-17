@@ -8,6 +8,7 @@ import DeltaBadge from '@/components/DeltaBadge.vue'
 import MilestoneLadderList from '@/components/MilestoneLadderList.vue'
 import VinylScene from '@/components/VinylScene.vue'
 import { chart, chartedSongCount, milestones } from '@/lib/data'
+import { hot100Records } from '@/lib/rankings'
 import { formatDate, formatNumber, isoWeekNumber } from '@/lib/format'
 
 const top10 = computed(() => chart.entries.slice(0, 10))
@@ -270,7 +271,46 @@ onMounted(() => {
       </div>
     </section>
 
-    <section class="section">
+    <section class="section section-tight records-section">
+      <div class="container">
+        <SectionHeading
+          index="03"
+          :eyebrow="`ALL-TIME RECORDS / ${chart.coverage.weeks_in_window} WEEKS`"
+          tone="hot"
+          link="/charts"
+          link-label="查看历史总榜"
+        >
+          <template #title>
+            历史<span class="hot-text">纪录</span>
+          </template>
+          <template #description>
+            以 {{ chart.coverage.weeks_in_window }} 周 Hot 100 归档窗口为范围，按单曲口径取各项历史最高值；完整排名见周榜页的历史总榜。
+          </template>
+        </SectionHeading>
+
+        <div class="record-grid">
+          <RouterLink
+            v-for="record in hot100Records"
+            :key="record.key"
+            :to="`/songs/${record.song.id}`"
+            class="record-tile"
+          >
+            <div class="record-top">
+              <span class="eyebrow">{{ record.en }}</span>
+              <span class="record-value">{{ record.value }}</span>
+            </div>
+            <h3>{{ record.label }}</h3>
+            <div class="record-song">
+              <strong>{{ record.song.title }}</strong>
+              <small>{{ record.song.artist }} · {{ record.note }}</small>
+            </div>
+            <span class="record-arrow">查看单曲 →</span>
+          </RouterLink>
+        </div>
+      </div>
+    </section>
+
+    <section class="section records-divider">
       <div class="container">
         <div class="milestone-panel panel">
           <div class="milestone-copy">
@@ -833,6 +873,104 @@ onMounted(() => {
   color: var(--cyan);
 }
 
+.record-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.record-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  transition:
+    border-color var(--motion-fast),
+    transform var(--motion-fast),
+    background var(--motion-fast);
+}
+
+.record-tile:hover {
+  border-color: var(--magenta);
+  background: var(--panel-solid);
+  transform: translateY(-2px);
+}
+
+.record-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.record-top .eyebrow {
+  font-size: 7px;
+  letter-spacing: 0.08em;
+  line-height: 1.5;
+}
+
+.record-value {
+  color: var(--chrome-100);
+  font-family: var(--font-mono);
+  font-size: clamp(20px, 2.2vw, 28px);
+  font-weight: 500;
+  letter-spacing: -0.05em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.record-tile h3 {
+  color: var(--chrome-300);
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.record-song {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.record-song strong {
+  overflow: hidden;
+  color: var(--chrome-200);
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.record-song small {
+  color: var(--chrome-500);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.record-arrow {
+  margin-top: auto;
+  color: var(--chrome-600);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  transition: color var(--motion-fast);
+}
+
+.record-tile:hover .record-arrow {
+  color: var(--magenta);
+}
+
+.records-divider {
+  padding-top: 0;
+}
+
 .milestone-panel {
   display: grid;
   grid-template-columns: 0.82fr 1.18fr;
@@ -1011,7 +1149,8 @@ onMounted(() => {
     font-size: clamp(54px, 9vw, 110px);
   }
 
-  .pulse-grid {
+  .pulse-grid,
+  .record-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -1121,7 +1260,8 @@ onMounted(() => {
     width: 100%;
   }
 
-  .pulse-grid {
+  .pulse-grid,
+  .record-grid {
     grid-template-columns: 1fr;
   }
 

@@ -3,11 +3,11 @@ import { computed, onMounted, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
 import SongCover from '@/components/SongCover.vue'
 import RankHelixScene from '@/components/RankHelixScene.vue'
-import RankChart from '@/components/RankChart.vue'
-import PointsTrace from '@/components/PointsTrace.vue'
+import TrajectoryView from '@/components/TrajectoryView.vue'
 import DeltaBadge from '@/components/DeltaBadge.vue'
-import { basisLabel, chart, milestones, regimeMeta, songList, songMap, statusById } from '@/lib/data'
+import { basisLabel, chart, chartedSongCount, milestones, regimeMeta, songList, songMap, statusById } from '@/lib/data'
 import { artistByName } from '@/lib/artists'
+import { sameDebutCount, sameDebutPeers, songNo1Weeks, songStanding } from '@/lib/rankings'
 import { streaming, streamingFact, streamingTrace } from '@/lib/streaming'
 import { formatDate, formatNumber } from '@/lib/format'
 import type { MilestoneEvent } from '@/lib/types'
@@ -156,6 +156,62 @@ const exists = computed(() =>
   Boolean(song.value || status.value || events.value.length || sFact.value),
 )
 
+// ---- cross-sectional context: standing / same-artist / debut cohort / dual chart ----
+
+const standingRows = computed(() =>
+  song.value && hasHistory.value ? songStanding(song.value) : [],
+)
+
+const no1Weeks = computed(() => (song.value && hasHistory.value ? songNo1Weeks(song.value) : 0))
+
+const artistChartTotal = computed(() => artistProfile.value?.charted.length ?? 0)
+
+const artistSongRanking = computed(() => {
+  const profile = artistProfile.value
+  const currentId = song.value?.id
+  if (!profile || !hasHistory.value || !currentId) return []
+  const sorted = [...profile.charted].sort(
+    (a, b) =>
+      (b.weeks_in_window ?? 0) - (a.weeks_in_window ?? 0) ||
+      (a.peak ?? 999) - (b.peak ?? 999) ||
+      a.title.localeCompare(b.title, 'ja'),
+  )
+  const top = sorted
+    .slice(0, 5)
+    .map((item, index) => ({ song: item, rank: index + 1 }))
+  if (!top.some((entry) => entry.song.id === currentId)) {
+    const index = sorted.findIndex((item) => item.id === currentId)
+    if (index >= 0) top.push({ song: sorted[index]!, rank: index + 1 })
+  }
+  return top
+})
+
+const debutRows = computed(() => {
+  const current = song.value
+  if (!current || !hasHistory.value) return []
+  return [current, ...sameDebutPeers(current, 5)]
+})
+
+const debutCount = computed(() =>
+  song.value && hasHistory.value ? sameDebutCount(song.value) : 0,
+)
+
+const dualRows = computed(() => {
+  const s = song.value
+  const f = sFact.value
+  if (!s || !f || !hasHistory.value) return []
+  return [
+    { key: 'peak', label: '峰值名次', en: 'PEAK', hot: `#${s.peak}`, stream: `#${f.peak}` },
+    { key: 'weeks', label: '窗口内在榜', en: 'WEEKS', hot: `${s.weeks_in_window} 周`, stream: `${f.weeks_in_window} 周` },
+    { key: 'top10', label: 'TOP 10 周数', en: 'TOP 10', hot: `${s.top10_weeks} 周`, stream: `${f.top10_weeks} 周` },
+    { key: 'top3', label: 'TOP 3 周数', en: 'TOP 3', hot: `${s.top3_weeks} 周`, stream: `${f.top3_weeks} 周` },
+    { key: 'streak', label: '最长连续在榜', en: 'LONGEST RUN', hot: `${s.longest_run} 周`, stream: `${f.longest_run} 周` },
+    { key: 'reentries', label: '回榜次数', en: 'RE-ENTRIES', hot: `${s.reentries} 次`, stream: `${f.reentries} 次` },
+    { key: 'first', label: '窗口内首次在榜', en: 'FIRST', hot: formatDate(s.first_date), stream: formatDate(f.first_date) },
+    { key: 'latest', label: '窗口内最近在榜', en: 'LATEST', hot: formatDate(s.last_date), stream: formatDate(f.last_date) },
+  ]
+})
+
 watchEffect(() => {
   if (exists.value) document.title = `${title.value} · ${artist.value} · J-Chart Atlas`
 })
@@ -298,23 +354,16 @@ onMounted(() => {
         </div>
 
         <div class="trajectory-panel panel">
-          <div class="trajectory-top">
-            <div>
-              <span>名次轨迹</span>
-              <small>{{ chart.coverage.window_from }} → {{ chart.coverage.window_to }}；Y 轴 1—100 反向排列，呈现在榜周名次。</small>
-            </div>
-            <div class="trajectory-legend">
-              <span><i class="line"></i> RANK</span>
-              <span><i class="dot"></i> CHART WEEK</span>
-            </div>
-          </div>
-          <RankChart :dates="song?.dates ?? []" :ranks="song?.ranks ?? []" />
-          <div class="trajectory-divider"></div>
-          <PointsTrace :dates="song?.dates ?? []" :points="song?.points ?? []" />
-          <div class="trajectory-foot">
-            <span>POINTS TRACKED · {{ song?.points_available_weeks ?? 0 }} / {{ weekRows.length }} WEEKS</span>
-            <span>自身轨迹点数周</span>
-          </div>
+          <TrajectoryView
+            :dates="song?.dates ?? []"
+            :ranks="song?.ranks ?? []"
+            :points="song?.points ?? []"
+            :show-points="(song?.points_available_weeks ?? 0) > 0"
+            kicker="HOT 100 名次轨迹"
+            hint="Y 轴 1—100 反向排列；默认裁剪到在榜区间，离榜空窗以虚线桥接并标注「离榜 N 周」。"
+            :foot-left="`POINTS TRACKED · ${song?.points_available_weeks ?? 0} / ${weekRows.length} WEEKS`"
+            foot-right="自身轨迹点数周"
+          />
         </div>
       </div>
     </section>
@@ -332,21 +381,15 @@ onMounted(() => {
         <div class="song-lower-grid">
           <div class="streaming-main">
             <div class="trajectory-panel panel">
-              <div class="trajectory-top">
-                <div>
-                  <span>Streaming Songs 名次轨迹</span>
-                  <small>{{ streaming.coverage.window_from }} → {{ streaming.coverage.window_to }}；Y 轴 1—100 反向排列，呈现在榜周名次。</small>
-                </div>
-                <div class="trajectory-legend">
-                  <span><i class="line"></i> RANK</span>
-                  <span><i class="dot"></i> CHART WEEK</span>
-                </div>
-              </div>
-              <RankChart :dates="sTrace.dates" :ranks="sTrace.ranks" />
-              <div class="trajectory-foot">
-                <span>STREAMING SONGS · {{ sFact.weeks_in_window }} WEEKS IN WINDOW</span>
-                <span>最高 #{{ sFact.peak }} · {{ formatDate(sFact.peak_date) }}</span>
-              </div>
+              <TrajectoryView
+                :dates="sTrace.dates"
+                :ranks="sTrace.ranks"
+                :show-points="false"
+                kicker="STREAMING SONGS 名次轨迹"
+                hint="Y 轴 1—100 反向排列；默认裁剪到在榜区间，可在下方全窗口缩略条上拖动选区。"
+                :foot-left="`STREAMING SONGS · ${sFact.weeks_in_window} WEEKS IN WINDOW`"
+                :foot-right="`最高 #${sFact.peak} · ${formatDate(sFact.peak_date)}`"
+              />
             </div>
 
             <div class="week-table-panel">
@@ -486,6 +529,140 @@ onMounted(() => {
             </p>
           </div>
         </aside>
+      </div>
+    </section>
+
+    <section v-if="hasHistory && song" class="section-tight song-compare-section">
+      <div class="container">
+        <div class="section-mini-head">
+          <div>
+            <span class="eyebrow is-hot">CROSS-SECTION / STANDING · PEERS · DUAL CHART</span>
+            <h2>横向对比</h2>
+          </div>
+          <span class="badge badge-cold">{{ chartedSongCount }} 首有轨迹曲目 · {{ chart.coverage.weeks_in_window }} 周窗口</span>
+        </div>
+
+        <div class="song-compare-grid">
+          <div class="compare-card panel standing-card">
+            <div class="compare-card-head">
+              <div>
+                <span class="eyebrow">HISTORICAL STANDING</span>
+                <h3>历史位置</h3>
+              </div>
+              <span class="compare-note">在窗口内 {{ chartedSongCount }} 首有轨迹曲目中的排名</span>
+            </div>
+            <div class="standing-list">
+              <div v-for="item in standingRows" :key="item.key" class="standing-row">
+                <div class="standing-head">
+                  <span class="standing-label">{{ item.label }}<small>{{ item.en }}</small></span>
+                  <span class="standing-value">{{ item.display }}</span>
+                </div>
+                <div class="standing-bar-row">
+                  <div class="standing-bar"><i :style="{ width: `${item.bar}%` }"></i></div>
+                  <span class="standing-rank">#{{ item.rank }}<small>/ {{ item.total }}</small></span>
+                </div>
+              </div>
+              <p v-if="!standingRows.length" class="compare-empty">暂无可比的历史位置数据。</p>
+            </div>
+            <p v-if="no1Weeks" class="compare-foot">窗口内累计登顶 #1 共 {{ no1Weeks }} 周。</p>
+          </div>
+
+          <div v-if="dualRows.length" class="compare-card panel dual-card">
+            <div class="compare-card-head">
+              <div>
+                <span class="eyebrow">HOT 100 × STREAMING SONGS</span>
+                <h3>双榜对照</h3>
+              </div>
+              <span class="compare-note">同一窗口内两套榜单的口径差异</span>
+            </div>
+            <div class="dual-table">
+              <div class="dual-row dual-head">
+                <span>指标</span>
+                <span class="align-right">HOT 100</span>
+                <span class="align-right">STREAMING</span>
+              </div>
+              <div v-for="row in dualRows" :key="row.key" class="dual-row">
+                <span class="dual-label">{{ row.label }}<small>{{ row.en }}</small></span>
+                <span class="align-right dual-num is-hot">{{ row.hot }}</span>
+                <span class="align-right dual-num is-cold">{{ row.stream }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="compare-card panel artist-rank-card">
+            <div class="compare-card-head">
+              <div>
+                <span class="eyebrow">SAME ARTIST / TOP TRACKS</span>
+                <h3>同艺人曲目排行</h3>
+              </div>
+              <RouterLink
+                v-if="artistProfile"
+                :to="`/artists/${artistProfile.id}`"
+                class="compare-note compare-link"
+              >
+                {{ artist }} · {{ artistChartTotal }} 首在榜 →
+              </RouterLink>
+              <span v-else class="compare-note">按在榜周数排序</span>
+            </div>
+            <div v-if="artistSongRanking.length" class="artist-rank-list">
+              <RouterLink
+                v-for="entry in artistSongRanking"
+                :key="entry.song.id"
+                :to="`/songs/${entry.song.id}`"
+                class="artist-rank-row"
+                :class="{ 'is-current': entry.song.id === song.id }"
+                :aria-current="entry.song.id === song.id ? 'page' : undefined"
+              >
+                <span class="artist-rank-no">{{ String(entry.rank).padStart(2, '0') }}</span>
+                <span class="artist-rank-copy">
+                  <strong>{{ entry.song.title }}</strong>
+                  <small>PEAK #{{ entry.song.peak }} · 最长连续 {{ entry.song.longest_run }} 周</small>
+                </span>
+                <span class="artist-rank-value">{{ entry.song.weeks_in_window }}<small>周</small></span>
+              </RouterLink>
+            </div>
+            <p v-else class="compare-empty">暂无同艺人 Hot 100 曲目数据。</p>
+          </div>
+
+          <div class="compare-card panel debut-card">
+            <div class="compare-card-head">
+              <div>
+                <span class="eyebrow">SAME-WEEK DEBUTS</span>
+                <h3>同期首进</h3>
+              </div>
+              <RouterLink
+                v-if="song.first_date"
+                :to="{ path: '/charts', query: { week: song.first_date } }"
+                class="compare-note compare-link"
+              >
+                {{ formatDate(song.first_date) }} 首进 · 同周共 {{ debutCount }} 首 →
+              </RouterLink>
+            </div>
+            <div class="debut-list">
+              <RouterLink
+                v-for="peer in debutRows"
+                :key="peer.id"
+                :to="`/songs/${peer.id}`"
+                class="debut-row"
+                :class="{ 'is-current': peer.id === song.id }"
+                :aria-current="peer.id === song.id ? 'page' : undefined"
+              >
+                <span class="debut-copy">
+                  <strong>{{ peer.title }}</strong>
+                  <small>{{ peer.artist }}</small>
+                </span>
+                <span class="debut-meta">
+                  <b>#{{ peer.peak }}</b>
+                  <small>{{ peer.weeks_in_window }} 周</small>
+                </span>
+              </RouterLink>
+              <p v-if="debutCount <= 1" class="compare-empty">本曲是该周唯一首进的新曲。</p>
+            </div>
+            <p v-if="debutCount > debutRows.length" class="compare-foot">
+              仅列出当前曲目与同周首进中在榜周数最高的 {{ debutRows.length - 1 }} 首，共 {{ debutCount }} 首。
+            </p>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -930,78 +1107,6 @@ onMounted(() => {
 
 .trajectory-panel {
   padding: clamp(20px, 3vw, 32px);
-}
-
-.trajectory-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 20px;
-  margin-bottom: 10px;
-}
-
-.trajectory-top > div:first-child {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.trajectory-top span {
-  color: var(--chrome-300, var(--chrome-200));
-  font-size: 12px;
-}
-
-.trajectory-top small {
-  color: var(--chrome-600);
-  font-size: 9px;
-}
-
-.trajectory-legend {
-  display: flex;
-  gap: 14px;
-  color: var(--chrome-600);
-  font-family: var(--font-mono);
-  font-size: 8px;
-}
-
-.trajectory-legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--chrome-600);
-  font-size: 8px;
-}
-
-.trajectory-legend i.line {
-  width: 16px;
-  height: 1px;
-  background: var(--cyan);
-}
-
-.trajectory-legend i.dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--magenta);
-}
-
-.trajectory-divider {
-  height: 1px;
-  margin: 18px 0 10px;
-  background: var(--line-soft);
-}
-
-.trajectory-foot {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line-soft);
-  color: var(--chrome-600);
-  font-family: var(--font-mono);
-  font-size: 8px;
-  letter-spacing: 0.04em;
 }
 
 .song-lower-grid {
@@ -1483,7 +1588,333 @@ onMounted(() => {
   margin-top: 28px;
 }
 
+.song-compare-section {
+  padding-top: 6px;
+}
+
+.song-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  align-items: start;
+}
+
+.compare-card {
+  min-width: 0;
+  padding: clamp(18px, 2.4vw, 28px);
+}
+
+.compare-card-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 16px;
+}
+
+.compare-card-head h3 {
+  margin-top: 8px;
+  font-family: var(--font-display);
+  font-size: clamp(20px, 2.2vw, 26px);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.compare-note {
+  color: var(--chrome-600);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  line-height: 1.6;
+  text-align: right;
+}
+
+.compare-link {
+  transition: color var(--motion-fast);
+}
+
+.compare-link:hover {
+  color: var(--magenta);
+}
+
+.compare-foot {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--chrome-600);
+  font-size: 9px;
+  line-height: 1.7;
+}
+
+.compare-empty {
+  padding: 18px 0 6px;
+  color: var(--chrome-600);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.standing-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.standing-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.standing-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.standing-label {
+  color: var(--chrome-300);
+  font-size: 12px;
+}
+
+.standing-label small {
+  margin-left: 8px;
+  color: var(--chrome-600);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+}
+
+.standing-value {
+  color: var(--chrome-100);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.standing-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.standing-bar {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--track);
+  overflow: hidden;
+}
+
+.standing-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--cyan), var(--magenta));
+}
+
+.standing-rank {
+  min-width: 78px;
+  color: var(--chrome-300);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.standing-rank small {
+  color: var(--chrome-600);
+  font-size: 8px;
+}
+
+.dual-table {
+  display: flex;
+  flex-direction: column;
+}
+
+.dual-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.9fr) minmax(0, 0.9fr);
+  gap: 10px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.dual-row:last-child {
+  border-bottom: 0;
+}
+
+.dual-head {
+  padding-top: 0;
+  color: var(--chrome-600);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+}
+
+.dual-label {
+  color: var(--chrome-300);
+  font-size: 12px;
+}
+
+.dual-label small {
+  display: block;
+  margin-top: 1px;
+  color: var(--chrome-600);
+  font-family: var(--font-mono);
+  font-size: 7px;
+  letter-spacing: 0.08em;
+}
+
+.dual-num {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dual-num.is-hot {
+  color: var(--magenta);
+}
+
+.dual-num.is-cold {
+  color: var(--cyan);
+}
+
+.align-right {
+  text-align: right;
+}
+
+.artist-rank-list,
+.debut-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.artist-rank-row {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 8px;
+  border-radius: 8px;
+  transition: background var(--motion-fast);
+}
+
+.artist-rank-row + .artist-rank-row,
+.debut-row + .debut-row {
+  border-top: 1px solid var(--line-soft);
+}
+
+.artist-rank-row:hover,
+.debut-row:hover {
+  background: var(--hover);
+}
+
+.artist-rank-no {
+  color: var(--chrome-600);
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+
+.artist-rank-copy,
+.debut-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.artist-rank-copy strong,
+.debut-copy strong {
+  overflow: hidden;
+  color: var(--chrome-200);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.artist-rank-copy small,
+.debut-copy small {
+  overflow: hidden;
+  color: var(--chrome-600);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.03em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.artist-rank-value {
+  color: var(--chrome-100);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.artist-rank-value small {
+  margin-left: 2px;
+  color: var(--chrome-600);
+  font-size: 8px;
+}
+
+.debut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 8px;
+  border-radius: 8px;
+  transition: background var(--motion-fast);
+}
+
+.debut-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.debut-meta b {
+  color: var(--cyan);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.debut-meta small {
+  color: var(--chrome-600);
+  font-size: 8px;
+}
+
+.artist-rank-row.is-current,
+.debut-row.is-current {
+  background: linear-gradient(90deg, rgba(230, 36, 95, 0.13), transparent 78%);
+  box-shadow: inset 2px 0 0 var(--magenta);
+}
+
+.artist-rank-row.is-current .artist-rank-copy strong,
+.debut-row.is-current .debut-copy strong {
+  color: var(--chrome-100);
+}
+
+.artist-rank-row.is-current .artist-rank-no {
+  color: var(--magenta);
+}
+
 @media (max-width: 1060px) {
+  .song-compare-grid {
+    grid-template-columns: 1fr;
+  }
+
   .song-hero-grid {
     grid-template-columns: 1fr;
   }
@@ -1495,6 +1926,18 @@ onMounted(() => {
   .song-lower-grid,
   .milestone-detail-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .compare-card-head {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .compare-note {
+    text-align: left;
   }
 }
 
@@ -1529,15 +1972,6 @@ onMounted(() => {
     align-items: flex-start;
     flex-direction: column;
     gap: 12px;
-  }
-
-  .trajectory-top {
-    flex-direction: column;
-  }
-
-  .trajectory-foot {
-    flex-direction: column;
-    gap: 5px;
   }
 
   .hollow-ladder {

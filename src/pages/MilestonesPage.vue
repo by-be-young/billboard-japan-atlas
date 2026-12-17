@@ -4,9 +4,11 @@ import { useRouter } from 'vue-router'
 import SectionHeading from '@/components/SectionHeading.vue'
 import MilestoneLadderScene from '@/components/MilestoneLadderScene.vue'
 import MilestoneLadderList from '@/components/MilestoneLadderList.vue'
+import RankBoard from '@/components/RankBoard.vue'
 import { milestones, regimeMeta } from '@/lib/data'
+import { artistByName } from '@/lib/artists'
 import { formatDate, formatNumber } from '@/lib/format'
-import type { MilestoneEvent, ResolvedMilestone } from '@/lib/types'
+import type { MilestoneEvent, RankBoardRow, RankBoardTab, ResolvedMilestone } from '@/lib/types'
 
 type ThresholdFilter = 'all' | '1' | '2' | '3plus'
 type RegimeId = 'S1' | 'S2' | 'S3'
@@ -185,6 +187,169 @@ function openStatus(id: string) {
 function barWidth(count: number) {
   return Math.max(2, Math.sqrt(count / maxCount.value) * 100)
 }
+
+// ---- cross-sectional comparison: speed matrix / yearly breakdown / artists ----
+
+const regimeIds: RegimeId[] = ['S1', 'S2', 'S3']
+
+const speedMatrix = computed(() => {
+  const thresholds = Array.from({ length: milestones.summary.max_threshold }, (_, index) => index + 1)
+  return thresholds.map((threshold) => ({
+    threshold,
+    cells: regimeIds.map((regime) => {
+      const values = resolvedEvents.value
+        .filter((event) => event.threshold === threshold && event.regime === regime)
+        .map((event) => event.weeks)
+        .sort((a, b) => a - b)
+      const count = values.length
+      if (!count) return { regime, count: 0, median: 0, min: 0 }
+      const middle = Math.floor(count / 2)
+      const median =
+        count % 2 === 1
+          ? values[middle]!
+          : Math.round(((values[middle - 1] ?? 0) + (values[middle] ?? 0)) / 2)
+      return { regime, count, median, min: values[0] ?? 0 }
+    }),
+  }))
+})
+
+const yearlyDistribution = computed(() => {
+  const years = Array.from(new Set(milestones.events.map((event) => event.date.slice(0, 4)))).sort()
+  return years.map((year) => {
+    const all = milestones.events.filter((event) => event.date.startsWith(year))
+    const resolved = all.filter((event) => event.weeks !== null)
+    return {
+      year,
+      total: all.length,
+      resolved: resolved.length,
+      maxThreshold: all.reduce((max, event) => Math.max(max, event.threshold), 0),
+    }
+  })
+})
+
+const maxYearTotal = computed(() => Math.max(...yearlyDistribution.value.map((item) => item.total), 1))
+
+interface MilestoneArtistAgg {
+  name: string
+  events: number
+  songs: Set<string>
+  maxThreshold: number
+  fastest1: { weeks: number; title: string } | null
+}
+
+const milestoneArtists = computed(() => {
+  const map = new Map<string, MilestoneArtistAgg>()
+  for (const event of resolvedEvents.value) {
+    let agg = map.get(event.artist)
+    if (!agg) {
+      agg = { name: event.artist, events: 0, songs: new Set(), maxThreshold: 0, fastest1: null }
+      map.set(event.artist, agg)
+    }
+    agg.events += 1
+    agg.songs.add(event.song_id)
+    agg.maxThreshold = Math.max(agg.maxThreshold, event.threshold)
+    if (event.threshold === 1 && (!agg.fastest1 || event.weeks < agg.fastest1.weeks)) {
+      agg.fastest1 = { weeks: event.weeks, title: event.title }
+    }
+  }
+  return Array.from(map.values())
+})
+
+function artistHref(name: string): string | undefined {
+  const profile = artistByName.get(name)
+  return profile ? `/artists/${profile.id}` : undefined
+}
+
+const milestoneArtistTabs = computed<RankBoardTab[]>(() => {
+  const list = milestoneArtists.value
+
+  const highest = [...list]
+    .sort((a, b) => b.maxThreshold - a.maxThreshold || b.events - a.events || b.songs.size - a.songs.size)
+    .slice(0, 60)
+    .map<RankBoardRow>((agg) => ({
+      id: agg.name,
+      title: agg.name,
+      subtitle: `${agg.songs.size} 首曲目 · ${agg.events} 条周数事件`,
+      value: agg.maxThreshold,
+      display: `${agg.maxThreshold}億`,
+      note: agg.fastest1 ? `最快 1億 · ${agg.fastest1.weeks} 週` : '—',
+      href: artistHref(agg.name),
+    }))
+
+  const mostEvents = [...list]
+    .sort((a, b) => b.events - a.events || b.maxThreshold - a.maxThreshold)
+    .slice(0, 60)
+    .map<RankBoardRow>((agg) => ({
+      id: agg.name,
+      title: agg.name,
+      subtitle: `最高 ${agg.maxThreshold}億 · ${agg.songs.size} 首曲目`,
+      value: agg.events,
+      display: `${agg.events} 条`,
+      note: agg.fastest1 ? `最快 1億 · ${agg.fastest1.weeks} 週` : '—',
+      href: artistHref(agg.name),
+    }))
+
+  const mostSongs = [...list]
+    .sort((a, b) => b.songs.size - a.songs.size || b.events - a.events)
+    .slice(0, 60)
+    .map<RankBoardRow>((agg) => ({
+      id: agg.name,
+      title: agg.name,
+      subtitle: `最高 ${agg.maxThreshold}億 · ${agg.events} 条周数事件`,
+      value: agg.songs.size,
+      display: `${agg.songs.size} 首`,
+      note: `平均每首 ${(agg.events / agg.songs.size).toFixed(1)} 条`,
+      href: artistHref(agg.name),
+    }))
+
+  const fastest = list
+    .filter(
+      (agg): agg is MilestoneArtistAgg & { fastest1: { weeks: number; title: string } } =>
+        agg.fastest1 !== null,
+    )
+    .sort((a, b) => a.fastest1.weeks - b.fastest1.weeks || b.maxThreshold - a.maxThreshold)
+    .slice(0, 60)
+    .map<RankBoardRow>((agg) => ({
+      id: agg.name,
+      title: agg.name,
+      subtitle: `${agg.fastest1.title} · 1億突破`,
+      value: agg.fastest1.weeks,
+      display: `${agg.fastest1.weeks} 周`,
+      note: `最高 ${agg.maxThreshold}億 · ${agg.events} 条周数事件`,
+      href: artistHref(agg.name),
+    }))
+
+  return [
+    {
+      key: 'highest',
+      label: '最高档位',
+      en: 'HIGHEST TIER',
+      description: `按艺人聚合已算出周数的突破事件 · 共 ${list.length} 位艺人`,
+      rows: highest,
+    },
+    {
+      key: 'events',
+      label: '周数事件',
+      en: 'RESOLVED EVENTS',
+      description: '按已算出周数的突破事件条数排序',
+      rows: mostEvents,
+    },
+    {
+      key: 'songs',
+      label: '突破曲目',
+      en: 'MILESTONE SONGS',
+      description: '拥有周数突破事件的曲目数',
+      rows: mostSongs,
+    },
+    {
+      key: 'fastest',
+      label: '最快破亿',
+      en: 'FASTEST TO 1億',
+      description: '各艺人最快的一次 1億 突破（周数升序，仅计已有周数依据的事件）',
+      rows: fastest,
+    },
+  ]
+})
 </script>
 
 <template>
@@ -362,10 +527,113 @@ function barWidth(count: number) {
       </div>
     </section>
 
+    <section class="section-tight compare-section">
+      <div class="container">
+        <SectionHeading index="02" eyebrow="CROSS-SECTION / SPEED · YEARS · ARTISTS" tone="hot">
+          <template #title>
+            横向<span class="hot-text">对照</span>
+          </template>
+          <template #description>
+            同一把尺子横着看：各档位在 S1 / S2 / S3 三种统计制度下的中位与最快周数、逐年突破节奏，以及按艺人聚合的最高档位、周数事件、突破曲目与最快破亿。
+          </template>
+        </SectionHeading>
+
+        <div class="compare-grid">
+          <div class="compare-card panel">
+            <div class="compare-card-head">
+              <div>
+                <span class="eyebrow">SPEED MATRIX / MEDIAN WEEKS</span>
+                <h3>档位速度对照</h3>
+              </div>
+              <span class="compare-note">单元格 = 中位周数 · 下方为样本数与最快周数</span>
+            </div>
+            <div class="matrix-wrap">
+              <table class="speed-matrix">
+                <thead>
+                  <tr>
+                    <th>档位</th>
+                    <th v-for="id in regimeIds" :key="id">
+                      {{ id }}
+                      <small>{{ regimeMeta[id].scope }}</small>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="row in speedMatrix" :key="row.threshold">
+                    <th>{{ row.threshold }}億</th>
+                    <td v-for="cell in row.cells" :key="cell.regime" :class="{ empty: cell.count === 0 }">
+                      <template v-if="cell.count">
+                        <strong>{{ cell.median }}<small>週</small></strong>
+                        <span>n={{ cell.count }} · 最快 {{ cell.min }}</span>
+                      </template>
+                      <template v-else>—</template>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="compare-card panel">
+            <div class="compare-card-head">
+              <div>
+                <span class="eyebrow">YEARLY BREAKTHROUGHS / DATED EVENTS</span>
+                <h3>年度突破分布</h3>
+              </div>
+              <span class="compare-note">深色 = 已算出周数 · 浅色 = 待补周数</span>
+            </div>
+            <div class="year-bars" role="img" aria-label="年度里程碑突破事件数">
+              <div v-for="item in yearlyDistribution" :key="item.year" class="year-col">
+                <strong class="year-count">{{ formatNumber(item.total) }}</strong>
+                <div class="year-bar-track">
+                  <i
+                    class="year-bar-resolved"
+                    :style="{ height: `${(item.resolved / maxYearTotal) * 100}%` }"
+                  ></i>
+                  <i
+                    class="year-bar-unresolved"
+                    :style="{ height: `${((item.total - item.resolved) / maxYearTotal) * 100}%` }"
+                  ></i>
+                </div>
+                <span class="year-label">{{ item.year }}</span>
+                <small>最高 {{ item.maxThreshold }}億</small>
+              </div>
+            </div>
+            <div class="year-summary">
+              <div>
+                <span>带日期事件</span>
+                <strong>{{ formatNumber(milestones.summary.events) }}</strong>
+              </div>
+              <div>
+                <span>已算出周数</span>
+                <strong>{{ formatNumber(resolvedEvents.length) }}</strong>
+              </div>
+              <div>
+                <span>峰值年份</span>
+                <strong>{{ yearlyDistribution.reduce((best, item) => (item.total > best.total ? item : best), yearlyDistribution[0] ?? { year: '—', total: 0, resolved: 0, maxThreshold: 0 }).year }}</strong>
+              </div>
+            </div>
+            <p class="year-note">截至 {{ formatDate(milestones.as_of) }}；2026 年为年内累计。</p>
+          </div>
+        </div>
+
+        <div class="compare-card panel artist-board-card">
+          <div class="compare-card-head">
+            <div>
+              <span class="eyebrow">ARTIST BOARDS / RESOLVED EVENTS</span>
+              <h3>艺人横向榜</h3>
+            </div>
+            <span class="compare-note">按艺人聚合 {{ formatNumber(resolvedEvents.length) }} 条周数事件 · 切换维度查看排行</span>
+          </div>
+          <RankBoard :tabs="milestoneArtistTabs" />
+        </div>
+      </div>
+    </section>
+
     <section class="section-tight events-section">
       <div class="container">
         <SectionHeading
-          index="02"
+          index="03"
           eyebrow="WEEKS TO MILESTONE / EVENT INDEX"
           tone="hot"
         >
@@ -1419,6 +1687,245 @@ button.status-row:hover {
     align-items: flex-start;
     flex-direction: column;
     gap: 20px;
+  }
+}
+
+.compare-section {
+  padding-top: 10px;
+}
+
+.compare-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.compare-card {
+  padding: clamp(18px, 2.4vw, 28px);
+  min-width: 0;
+}
+
+.compare-card-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 16px;
+}
+
+.compare-card-head h3 {
+  margin-top: 8px;
+  font-family: var(--font-display);
+  font-size: clamp(20px, 2.4vw, 28px);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.compare-note {
+  color: var(--chrome-600);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  line-height: 1.6;
+  text-align: right;
+}
+
+.matrix-wrap {
+  overflow-x: auto;
+}
+
+.speed-matrix {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+}
+
+.speed-matrix th,
+.speed-matrix td {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--line-soft);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.speed-matrix thead th {
+  padding-top: 0;
+  color: var(--chrome-600);
+  font-size: 8px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.speed-matrix thead th:first-child,
+.speed-matrix tbody th {
+  color: var(--chrome-400);
+  font-size: 10px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.speed-matrix thead th small {
+  display: block;
+  margin-top: 2px;
+  color: var(--chrome-600);
+  font-size: 7px;
+  letter-spacing: 0.02em;
+}
+
+.speed-matrix td strong {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  color: var(--chrome-100);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.speed-matrix td strong small {
+  color: var(--chrome-500);
+  font-size: 8px;
+  font-weight: 400;
+}
+
+.speed-matrix td span {
+  display: block;
+  margin-top: 1px;
+  color: var(--chrome-600);
+  font-size: 8px;
+  white-space: nowrap;
+}
+
+.speed-matrix td.empty {
+  color: var(--chrome-600);
+  font-size: 11px;
+}
+
+.year-bars {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+  padding: 4px 0 6px;
+}
+
+.year-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.year-count {
+  color: var(--chrome-300, var(--chrome-200));
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.year-bar-track {
+  display: flex;
+  flex-direction: column-reverse;
+  width: 100%;
+  max-width: 34px;
+  height: 150px;
+  border-radius: 4px 4px 2px 2px;
+  background: var(--panel-2);
+  overflow: hidden;
+}
+
+.year-bar-resolved {
+  display: block;
+  width: 100%;
+  background: linear-gradient(180deg, var(--magenta), rgba(255, 45, 111, 0.25));
+}
+
+.year-bar-unresolved {
+  display: block;
+  width: 100%;
+  background: var(--track);
+}
+
+.year-label {
+  color: var(--chrome-500);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.04em;
+}
+
+.year-col small {
+  color: var(--chrome-600);
+  font-family: var(--font-mono);
+  font-size: 7px;
+  white-space: nowrap;
+}
+
+.year-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.year-summary div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.year-summary span {
+  color: var(--chrome-600);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.04em;
+}
+
+.year-summary strong {
+  color: var(--chrome-100);
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.year-note {
+  margin-top: 12px;
+  color: var(--chrome-600);
+  font-size: 9px;
+  line-height: 1.6;
+}
+
+.artist-board-card {
+  margin-top: 18px;
+}
+
+@media (max-width: 1040px) {
+  .compare-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .compare-card-head {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .compare-note {
+    text-align: left;
+  }
+
+  .year-bar-track {
+    height: 110px;
+  }
+
+  .year-col small {
+    display: none;
   }
 }
 

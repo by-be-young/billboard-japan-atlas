@@ -4,15 +4,19 @@ import { useRoute, useRouter } from 'vue-router'
 import SongCover from '@/components/SongCover.vue'
 import RankSparkline from '@/components/RankSparkline.vue'
 import DeltaBadge from '@/components/DeltaBadge.vue'
+import RankBoard from '@/components/RankBoard.vue'
+import MoversGrid from '@/components/MoversGrid.vue'
 import {
   latestStreamingIndex,
   maxStreamingNewEntries,
   streaming,
   streamingDates,
+  streamingRankBoards,
   streamingWeekAt,
   type StreamingWeek,
 } from '@/lib/streaming'
 import { formatDate, formatNumber, isoWeekNumber } from '@/lib/format'
+import type { MoverColumn, MoverItem } from '@/lib/types'
 
 type Filter = 'all' | 'top10' | 'new'
 
@@ -169,6 +173,98 @@ onBeforeUnmount(() => {
 
 watchEffect(() => {
   document.title = `Streaming Songs · ${week.value.date} · J-Chart Atlas`
+})
+
+// ---- cross-sectional comparison & leaderboards ---------------------------
+
+const weekMood = computed(() => {
+  let up = 0
+  let down = 0
+  let flat = 0
+  let fresh = 0
+  for (const entry of week.value.entries) {
+    if (entry.is_new) fresh += 1
+    else if (entry.delta !== null && entry.delta > 0) up += 1
+    else if (entry.delta !== null && entry.delta < 0) down += 1
+    else flat += 1
+  }
+  return { up, down, flat, fresh }
+})
+
+const moverColumns = computed<MoverColumn[]>(() => {
+  const entries = week.value.entries
+  const limited = <T,>(items: T[], count = 5) => items.slice(0, count)
+
+  const gainers = limited(
+    [...entries]
+      .filter((entry) => entry.delta !== null && entry.delta > 0)
+      .sort((a, b) => (b.delta as number) - (a.delta as number) || a.rank - b.rank),
+  ).map<MoverItem>((entry) => ({
+    id: entry.id,
+    title: entry.title,
+    artist: entry.artist,
+    badge: `+${entry.delta}`,
+    meta: `#${entry.rank}`,
+  }))
+
+  const fallers = limited(
+    [...entries]
+      .filter((entry) => entry.delta !== null && entry.delta < 0)
+      .sort((a, b) => (a.delta as number) - (b.delta as number) || a.rank - b.rank),
+  ).map<MoverItem>((entry) => ({
+    id: entry.id,
+    title: entry.title,
+    artist: entry.artist,
+    badge: `${entry.delta}`,
+    meta: `#${entry.rank}`,
+  }))
+
+  const newEntries = limited(
+    [...entries].filter((entry) => entry.is_new).sort((a, b) => a.rank - b.rank),
+  ).map<MoverItem>((entry) => ({
+    id: entry.id,
+    title: entry.title,
+    artist: entry.artist,
+    badge: 'NEW',
+    meta: `#${entry.rank}`,
+  }))
+
+  const previous = weekIndex.value > 0 ? streamingWeekAt(weekIndex.value - 1) : null
+  const exits: MoverItem[] = []
+  if (previous) {
+    const currentIds = new Set(entries.map((entry) => entry.id))
+    for (const entry of previous.entries) {
+      if (currentIds.has(entry.id)) continue
+      exits.push({
+        id: entry.id,
+        title: entry.title,
+        artist: entry.artist,
+        badge: `#${entry.rank}`,
+        meta: '上期在榜',
+      })
+      if (exits.length >= 5) break
+    }
+  }
+
+  const longest = limited(
+    [...entries]
+      .filter((entry) => entry.weeks_on_chart !== null)
+      .sort((a, b) => (b.weeks_on_chart as number) - (a.weeks_on_chart as number) || a.rank - b.rank),
+  ).map<MoverItem>((entry) => ({
+    id: entry.id,
+    title: entry.title,
+    artist: entry.artist,
+    badge: `${entry.weeks_on_chart} WKS`,
+    meta: `#${entry.rank}`,
+  }))
+
+  return [
+    { key: 'gainers', label: '最大升幅', en: 'GAINERS', tone: 'up', items: gainers },
+    { key: 'fallers', label: '最大跌幅', en: 'FALLERS', tone: 'down', items: fallers },
+    { key: 'new', label: '最高新进', en: 'NEW ENTRIES', tone: 'new', items: newEntries },
+    { key: 'exits', label: '离开榜单', en: 'EXITS', tone: 'out', items: exits },
+    { key: 'longest', label: '最久在榜', en: 'LONGEST RUN', tone: 'hold', items: longest },
+  ]
 })
 </script>
 
@@ -439,6 +535,48 @@ watchEffect(() => {
             覆盖同一窗口的全部公开周。完整口径与周更流程见
             <RouterLink to="/methodology">方法页</RouterLink>。
           </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-tight compare-section">
+      <div class="container">
+        <div class="compare-head">
+          <div>
+            <span class="eyebrow">CROSS-SECTION / WEEKLY MOVERS + ALL-TIME</span>
+            <h2 class="table-title">横向对比<span class="cold-text">与排行</span></h2>
+          </div>
+          <p class="compare-lede">
+            {{ week.date }} 当周的升幅、跌幅、新进、离榜与最久在榜；再拉远到 {{ streaming.coverage.weeks_in_window }} 周窗口，
+            按冠军周数、在榜周数、最长连续、TOP 10 / TOP 3 周数与回榜次数横向对照。
+          </p>
+        </div>
+
+        <div class="compare-panel panel">
+          <div class="compare-panel-head">
+            <div>
+              <span class="eyebrow">WEEK MOVERS / {{ week.date }}</span>
+              <h3>本周之最</h3>
+            </div>
+            <div class="mood-row" aria-label="本周名次升降分布">
+              <span class="mood is-up">↑ {{ weekMood.up }} 上升</span>
+              <span class="mood is-down">↓ {{ weekMood.down }} 下降</span>
+              <span class="mood is-flat">→ {{ weekMood.flat }} 持平</span>
+              <span class="mood is-new">✦ {{ weekMood.fresh }} 新进</span>
+            </div>
+          </div>
+          <MoversGrid :columns="moverColumns" />
+        </div>
+
+        <div class="compare-panel panel">
+          <div class="compare-panel-head">
+            <div>
+              <span class="eyebrow">ALL-TIME BOARDS / {{ streaming.coverage.weeks_in_window }}W WINDOW</span>
+              <h3>流媒历史总榜</h3>
+            </div>
+            <span class="compare-note">按歌曲聚合 · 切换维度查看不同排行</span>
+          </div>
+          <RankBoard :tabs="streamingRankBoards" />
         </div>
       </div>
     </section>
@@ -1199,6 +1337,85 @@ watchEffect(() => {
   padding-bottom: clamp(48px, 6vw, 88px);
 }
 
+.compare-section {
+  padding-top: 10px;
+}
+
+.compare-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 28px;
+  margin-bottom: 24px;
+}
+
+.compare-lede {
+  max-width: 560px;
+  color: var(--chrome-500);
+  font-size: 11px;
+  line-height: 1.8;
+}
+
+.compare-panel {
+  padding: clamp(18px, 2.4vw, 28px);
+  margin-top: 18px;
+}
+
+.compare-panel-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 16px;
+}
+
+.compare-panel-head h3 {
+  margin-top: 8px;
+  font-family: var(--font-display);
+  font-size: clamp(20px, 2.4vw, 28px);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.compare-note {
+  color: var(--chrome-600);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.04em;
+}
+
+.mood-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mood {
+  padding: 4px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.mood.is-up {
+  color: var(--magenta-soft);
+}
+
+.mood.is-down {
+  color: var(--cyan-soft);
+}
+
+.mood.is-flat {
+  color: var(--chrome-500);
+}
+
+.mood.is-new {
+  color: var(--mint);
+}
+
 .foot-strip {
   display: flex;
   align-items: center;
@@ -1270,7 +1487,9 @@ watchEffect(() => {
   }
 
   .skyline-head,
-  .table-toolbar {
+  .table-toolbar,
+  .compare-head,
+  .compare-panel-head {
     align-items: flex-start;
     flex-direction: column;
   }

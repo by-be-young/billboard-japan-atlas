@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
-import RankChart from '@/components/RankChart.vue'
-import PointsTrace from '@/components/PointsTrace.vue'
+import TrajectoryView from '@/components/TrajectoryView.vue'
 import RankSparkline from '@/components/RankSparkline.vue'
 import SongCover from '@/components/SongCover.vue'
-import { artistMap } from '@/lib/artists'
+import { artistList, artistMap } from '@/lib/artists'
 import { basisShort, chart } from '@/lib/data'
 import { formatDate } from '@/lib/format'
+
+const PEER_RANGE = 2
 
 const route = useRoute()
 const id = computed(() => String(route.params.id ?? ''))
@@ -16,6 +17,12 @@ const bestSong = computed(() => artist.value?.bestSong ?? null)
 const events = computed(() => artist.value?.milestoneEvents ?? [])
 const resolvedEvents = computed(() => events.value.filter((event) => event.weeks !== null))
 const songRows = computed(() => artist.value?.songs ?? [])
+const peerRows = computed(() => {
+  const current = artist.value
+  if (!current) return []
+  const start = Math.max(0, current.rank - 1 - PEER_RANGE)
+  return artistList.slice(start, start + PEER_RANGE * 2 + 1)
+})
 
 function eventTone(basis: string | null) {
   if (basis === 'official_stated') return 'badge-amber'
@@ -184,14 +191,68 @@ onMounted(() => {
               color="var(--magenta)"
             />
           </div>
-          <div class="trajectory-divider"></div>
-          <RankChart :dates="bestSong.dates" :ranks="bestSong.ranks" />
-          <PointsTrace :dates="bestSong.dates" :points="bestSong.points" />
-          <div class="trajectory-foot">
-            <span>{{ bestSong.title }} · HOT 100 {{ chart.coverage.weeks_in_window }} WEEKS</span>
-            <span>单曲自身轨迹</span>
-          </div>
+          <TrajectoryView
+            :dates="bestSong.dates"
+            :ranks="bestSong.ranks"
+            :points="bestSong.points"
+            :show-points="(bestSong.points_available_weeks ?? 0) > 0"
+            kicker="HOT 100 名次轨迹"
+            hint="代表作自身轨迹；默认裁剪到在榜区间，可在下方全窗口缩略条上拖动选区。"
+            :foot-left="`${bestSong.title} · HOT 100 ${chart.coverage.weeks_in_window} WEEKS`"
+            foot-right="单曲自身轨迹"
+          />
         </div>
+      </div>
+    </section>
+
+    <section class="section-tight artist-peer-section">
+      <div class="container">
+        <div class="section-mini-head">
+          <div>
+            <span class="eyebrow is-hot">PEER COMPARE / 同列对照</span>
+            <h2>同列对照</h2>
+          </div>
+          <span class="badge badge-cold">INDEX #{{ artist.rank }} / {{ artistList.length }} · 前后 {{ PEER_RANGE }} 位</span>
+        </div>
+
+        <div class="peer-table panel">
+          <div class="peer-row peer-head">
+            <span>#</span>
+            <span>ARTIST</span>
+            <span class="align-right">在榜</span>
+            <span class="align-right">冠军</span>
+            <span class="align-right">PEAK</span>
+            <span class="align-right">TOP 10</span>
+            <span class="align-right">最长连榜</span>
+            <span class="align-right">流媒</span>
+            <span class="align-right">里程碑</span>
+          </div>
+          <RouterLink
+            v-for="peer in peerRows"
+            :key="peer.id"
+            :to="`/artists/${peer.id}`"
+            class="peer-row"
+            :class="{ 'is-current': peer.id === artist.id }"
+            :aria-current="peer.id === artist.id ? 'page' : undefined"
+          >
+            <span class="peer-rank">{{ String(peer.rank).padStart(2, '0') }}</span>
+            <span class="peer-name">
+              <strong>{{ peer.name }}</strong>
+              <em v-if="peer.id === artist.id">当前艺人</em>
+            </span>
+            <span class="align-right peer-num">{{ peer.chartedCount || '—' }}</span>
+            <span class="align-right peer-num is-hot">{{ peer.champions.length || '—' }}</span>
+            <span class="align-right peer-num is-cold">{{ peer.peak ? `#${peer.peak}` : '—' }}</span>
+            <span class="align-right peer-num">{{ peer.top10Songs || '—' }}</span>
+            <span class="align-right peer-num">{{ peer.longestRun ? `${peer.longestRun}周` : '—' }}</span>
+            <span class="align-right peer-num is-amber">{{ peer.highestStatus ? `${peer.highestStatus}億` : '—' }}</span>
+            <span class="align-right peer-num">{{ peer.milestoneEvents.length || '—' }}</span>
+          </RouterLink>
+        </div>
+        <p class="peer-note">
+          按艺人索引序号（在榜曲目数优先）取前后各 {{ PEER_RANGE }} 位；完整榜单见
+          <RouterLink to="/artists">艺人图谱</RouterLink> 的分类榜首。
+        </p>
       </div>
     </section>
 
@@ -597,24 +658,6 @@ onMounted(() => {
   line-height: 1.08;
 }
 
-.trajectory-divider {
-  height: 1px;
-  margin: 18px 0 10px;
-  background: var(--line-soft);
-}
-
-.trajectory-foot {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line-soft);
-  color: var(--chrome-600);
-  font-family: var(--font-mono);
-  font-size: 8px;
-  letter-spacing: 0.04em;
-}
 
 .artist-feature {
   padding: 24px;
@@ -898,6 +941,128 @@ onMounted(() => {
   font-size: 15px;
 }
 
+.artist-peer-section {
+  padding-top: 6px;
+}
+
+.peer-table {
+  padding: 8px 10px;
+  overflow-x: auto;
+}
+
+.peer-row {
+  display: grid;
+  grid-template-columns: 34px minmax(140px, 1.5fr) 52px 46px 54px 54px 68px 54px 58px;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: 10px;
+  transition: background var(--motion-fast), color var(--motion-fast);
+}
+
+.peer-row + .peer-row {
+  border-top: 1px solid var(--line-soft);
+}
+
+.peer-row:not(.peer-head):hover {
+  background: var(--hover);
+}
+
+.peer-head {
+  border-bottom: 1px solid var(--line-soft);
+  color: var(--chrome-600);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.peer-rank {
+  color: var(--chrome-500);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.peer-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.peer-name strong {
+  overflow: hidden;
+  color: var(--chrome-200);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.peer-name em {
+  padding: 2px 6px;
+  border: 1px solid rgba(230, 36, 95, 0.3);
+  border-radius: 999px;
+  background: rgba(230, 36, 95, 0.12);
+  color: var(--magenta);
+  font-family: var(--font-mono);
+  font-size: 7px;
+  font-style: normal;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.peer-num {
+  color: var(--chrome-400);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.peer-num.is-hot {
+  color: var(--magenta);
+}
+
+.peer-num.is-cold {
+  color: var(--cyan);
+}
+
+.peer-num.is-amber {
+  color: var(--amber);
+}
+
+.peer-row.is-current {
+  background: linear-gradient(90deg, rgba(230, 36, 95, 0.13), transparent 70%);
+  box-shadow: inset 2px 0 0 var(--magenta);
+}
+
+.peer-row.is-current .peer-name strong,
+.peer-row.is-current .peer-rank {
+  color: var(--chrome-100);
+}
+
+.peer-note {
+  margin-top: 12px;
+  color: var(--chrome-600);
+  font-size: 9px;
+  line-height: 1.7;
+}
+
+.peer-note a {
+  color: var(--chrome-400);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.peer-note a:hover {
+  color: var(--magenta);
+}
+
 @media (max-width: 1080px) {
   .artist-hero-grid {
     grid-template-columns: 1fr;
@@ -940,11 +1105,7 @@ onMounted(() => {
     gap: 12px;
   }
 
-  .trajectory-foot {
-    flex-direction: column;
-    gap: 5px;
-  }
-
+  
   .artist-stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

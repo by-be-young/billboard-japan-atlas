@@ -339,3 +339,41 @@ export interface StreamingData {
   archive: StreamingArchive
   entries: StreamingEntry[]
 }
+
+/** Cross-sectional ranking board row (songs / artists / milestone events). */
+export interface RankBoardRow {
+  id: string
+  title: string
+  subtitle?: string
+  value: number
+  display: string
+  note?: string
+  href?: string
+}
+
+export interface RankBoardTab {
+  key: string
+  label: string
+  en: string
+  description?: string
+  rows: RankBoardRow[]
+}
+
+/** Weekly movers column (gainers / fallers / new entries / exits / longest run). */
+export interface MoverItem {
+  id: string
+  title: string
+  artist: string
+  badge: string
+  meta?: string
+}
+
+export type MoverTone = 'up' | 'down' | 'new' | 'out' | 'hold'
+
+export interface MoverColumn {
+  key: string
+  label: string
+  en: string
+  tone?: MoverTone
+  items: MoverItem[]
+}

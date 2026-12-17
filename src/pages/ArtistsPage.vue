@@ -1,20 +1,39 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import RankSparkline from '@/components/RankSparkline.vue'
+import RankBoard from '@/components/RankBoard.vue'
 import { artistList, artistStats, type ArtistProfile } from '@/lib/artists'
+import type { RankBoardRow, RankBoardTab } from '@/lib/types'
 
-type SortKey = 'charted' | 'peak' | 'milestone' | 'songs' | 'name'
+type SortKey =
+  | 'charted'
+  | 'champions'
+  | 'top10'
+  | 'longest'
+  | 'peak'
+  | 'milestone'
+  | 'events'
+  | 'songs'
+  | 'name'
 
 const query = ref('')
 const sort = ref<SortKey>('charted')
 
 const sortOptions: Array<{ key: SortKey; label: string; en: string }> = [
   { key: 'charted', label: '在榜曲目', en: 'HOT 100' },
+  { key: 'champions', label: '冠军曲', en: 'CHAMPIONS' },
+  { key: 'top10', label: 'TOP 10', en: 'TOP 10' },
+  { key: 'longest', label: '最长在榜', en: 'LONGEST' },
   { key: 'peak', label: '最高峰值', en: 'PEAK' },
   { key: 'milestone', label: '流媒里程碑', en: 'STREAMING' },
+  { key: 'events', label: '突破事件', en: 'EVENTS' },
   { key: 'songs', label: '收录曲目', en: 'CATALOGUE' },
   { key: 'name', label: '名称', en: 'NAME' },
 ]
+
+function byName(a: ArtistProfile, b: ArtistProfile) {
+  return a.name.localeCompare(b.name, 'ja')
+}
 
 const spotlight = artistList[0]!
 
@@ -27,6 +46,37 @@ const filtered = computed<ArtistProfile[]>(() => {
     : artistList
   const sorted = [...list]
   switch (sort.value) {
+    case 'champions':
+      sorted.sort(
+        (a, b) =>
+          b.champions.length - a.champions.length ||
+          (a.peak ?? 999) - (b.peak ?? 999) ||
+          b.chartedCount - a.chartedCount ||
+          byName(a, b),
+      )
+      break
+    case 'top10':
+      sorted.sort(
+        (a, b) =>
+          b.top10Songs - a.top10Songs ||
+          b.top3Songs - a.top3Songs ||
+          (a.peak ?? 999) - (b.peak ?? 999) ||
+          byName(a, b),
+      )
+      break
+    case 'longest':
+      sorted.sort(
+        (a, b) => b.longestRun - a.longestRun || b.chartedCount - a.chartedCount || byName(a, b),
+      )
+      break
+    case 'events':
+      sorted.sort(
+        (a, b) =>
+          b.milestoneEvents.length - a.milestoneEvents.length ||
+          (b.highestStatus ?? 0) - (a.highestStatus ?? 0) ||
+          byName(a, b),
+      )
+      break
     case 'peak':
       sorted.sort(
         (a, b) =>
@@ -66,6 +116,111 @@ const filtered = computed<ArtistProfile[]>(() => {
       )
   }
   return sorted
+})
+
+// ---- cross-metric artist leaderboards ------------------------------------
+
+const artistRankBoards = computed<RankBoardTab[]>(() => {
+  const chartedArtists = artistList.filter((artist) => artist.chartedCount > 0)
+
+  interface BoardMetricOptions {
+    display: (value: number, artist: ArtistProfile) => string
+    note: (value: number, artist: ArtistProfile) => string
+    requirePositive?: boolean
+  }
+
+  const build = (metric: (artist: ArtistProfile) => number, options: BoardMetricOptions): RankBoardRow[] =>
+    chartedArtists
+      .map((artist) => ({ artist, value: metric(artist) }))
+      .filter((entry) => Number.isFinite(entry.value) && (!options.requirePositive || entry.value > 0))
+      .sort(
+        (a, b) =>
+          b.value - a.value ||
+          b.artist.chartedCount - a.artist.chartedCount ||
+          (a.artist.peak ?? 999) - (b.artist.peak ?? 999) ||
+          byName(a.artist, b.artist),
+      )
+      .slice(0, 60)
+      .map((entry) => ({
+        id: entry.artist.id,
+        title: entry.artist.name,
+        subtitle: `${entry.artist.chartedCount} 首在榜 · 收录 ${entry.artist.totalSongs} 首`,
+        value: entry.value,
+        display: options.display(entry.value, entry.artist),
+        note: options.note(entry.value, entry.artist),
+        href: `/artists/${entry.artist.id}`,
+      }))
+
+  const scope = `共 ${artistStats.artists} 位艺人 · ${artistStats.charted} 位有 Hot 100 在榜曲目`
+
+  return [
+    {
+      key: 'charted',
+      label: '在榜曲目',
+      en: 'HOT 100 SONGS',
+      description: `按 Hot 100 有在榜记录的曲目数排序 · ${scope}`,
+      rows: build((artist) => artist.chartedCount, {
+        requirePositive: true,
+        display: (value) => `${value} 首`,
+        note: (_, artist) => `峰值 #${artist.peak ?? '—'} · TOP 10 ${artist.top10Songs} 首`,
+      }),
+    },
+    {
+      key: 'champions',
+      label: '冠军曲',
+      en: 'NO.1 SONGS',
+      description: '拥有 Hot 100 冠军曲的艺人 · 按冠军曲数排序',
+      rows: build((artist) => artist.champions.length, {
+        requirePositive: true,
+        display: (value) => `${value} 首`,
+        note: (_, artist) => `最长单曲连续在榜 ${artist.longestRun} 周`,
+      }),
+    },
+    {
+      key: 'top10',
+      label: 'TOP 10 曲目',
+      en: 'TOP 10 SONGS',
+      description: '进入过 Hot 100 前十的曲目数',
+      rows: build((artist) => artist.top10Songs, {
+        requirePositive: true,
+        display: (value) => `${value} 首`,
+        note: (_, artist) => `TOP 3 ${artist.top3Songs} 首 · 峰值 #${artist.peak ?? '—'}`,
+      }),
+    },
+    {
+      key: 'longest',
+      label: '最长在榜',
+      en: 'LONGEST RUN',
+      description: '旗下单曲在窗口内最长连续在榜周数',
+      rows: build((artist) => artist.longestRun, {
+        requirePositive: true,
+        display: (value) => `${value} 周`,
+        note: (_, artist) => `${artist.chartedCount} 首在榜 · 峰值 #${artist.peak ?? '—'}`,
+      }),
+    },
+    {
+      key: 'streaming',
+      label: '流媒最高',
+      en: 'STREAMING TIER',
+      description: '按官方流媒体里程碑最高档位排序',
+      rows: build((artist) => artist.highestStatus ?? 0, {
+        requirePositive: true,
+        display: (value) => `${value}億`,
+        note: (_, artist) => `里程碑事件 ${artist.milestoneEvents.length} 条`,
+      }),
+    },
+    {
+      key: 'events',
+      label: '里程碑事件',
+      en: 'MILESTONE EVENTS',
+      description: '有日期的流媒体突破事件条数',
+      rows: build((artist) => artist.milestoneEvents.length, {
+        requirePositive: true,
+        display: (value) => `${value} 条`,
+        note: (_, artist) => `最高 ${artist.highestStatus ? `${artist.highestStatus}億` : '—'} · ${artist.chartedCount} 首在榜`,
+      }),
+    },
+  ]
 })
 
 onMounted(() => {
@@ -152,6 +307,23 @@ onMounted(() => {
               </svg>
             </RouterLink>
           </aside>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-tight artist-records">
+      <div class="container">
+        <div class="records-head">
+          <div>
+            <span class="eyebrow is-hot">ARTIST LEADERBOARDS / CROSS-METRIC</span>
+            <h2>分类<span class="hot-text">榜首</span></h2>
+          </div>
+          <p class="records-lede">
+            用六把尺子横量同一位艺人：在榜曲目、冠军曲、TOP 10 曲目、最长在榜、流媒最高档位与里程碑事件；下方索引可按同样维度排序。
+          </p>
+        </div>
+        <div class="records-panel panel">
+          <RankBoard :tabs="artistRankBoards" />
         </div>
       </div>
     </section>
@@ -726,10 +898,49 @@ onMounted(() => {
   font-size: 14px;
 }
 
+.artist-records {
+  padding-top: 8px;
+}
+
+.records-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 28px;
+  margin-bottom: 20px;
+}
+
+.records-head h2 {
+  margin-top: 10px;
+  font-family: var(--font-display);
+  font-size: clamp(28px, 3.4vw, 42px);
+  font-weight: 700;
+  letter-spacing: -0.045em;
+}
+
+.records-lede {
+  max-width: 540px;
+  color: var(--chrome-500);
+  font-size: 11px;
+  line-height: 1.8;
+}
+
+.records-panel {
+  padding: clamp(18px, 2.4vw, 28px);
+}
+
 @media (max-width: 1080px) {
   .artists-hero-grid {
     grid-template-columns: 1fr;
     align-items: start;
+  }
+}
+
+@media (max-width: 760px) {
+  .records-head {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
   }
 }
 

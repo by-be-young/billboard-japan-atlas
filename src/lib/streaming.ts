@@ -1,5 +1,7 @@
 import streamingJson from '@/data/streaming.json'
 import type {
+  RankBoardRow,
+  RankBoardTab,
   StreamingData,
   StreamingEntry,
   StreamingSongFact,
@@ -196,3 +198,117 @@ export const maxStreamingNewEntries = streaming.weekly.reduce(
 
 /** Newest-week chart entries (official page values, enriched with window facts). */
 export const latestStreamingEntries: StreamingEntry[] = streaming.entries
+
+/* ---------- cross-sectional Streaming Songs leaderboards ---------- */
+
+const streamingNo1Weeks = new Map<string, number>()
+for (const [id, trace] of traceBySong) {
+  let count = 0
+  for (const rank of trace.ranks) {
+    if (rank === 1) count += 1
+  }
+  if (count > 0) streamingNo1Weeks.set(id, count)
+}
+
+interface StreamingBoardOptions {
+  positiveOnly?: boolean
+  display: (value: number) => string
+  note: (fact: StreamingSongFact, value: number) => string
+}
+
+function buildStreamingBoard(
+  metric: (id: string, fact: StreamingSongFact) => number,
+  options: StreamingBoardOptions,
+): RankBoardRow[] {
+  const { positiveOnly = false, display, note } = options
+  return Object.entries(streaming.songs)
+    .map(([id, fact]) => ({ id, fact, value: metric(id, fact) }))
+    .filter((entry) => Number.isFinite(entry.value) && (!positiveOnly || entry.value > 0))
+    .sort(
+      (a, b) =>
+        b.value - a.value ||
+        b.fact.weeks_in_window - a.fact.weeks_in_window ||
+        a.fact.peak - b.fact.peak,
+    )
+    .slice(0, 60)
+    .map((entry) => ({
+      id: entry.id,
+      title: entry.fact.title,
+      subtitle: entry.fact.artist,
+      value: entry.value,
+      display: display(entry.value),
+      note: note(entry.fact, entry.value),
+      href: `/songs/${entry.id}`,
+    }))
+}
+
+const streamingSongCount = Object.keys(streaming.songs).length
+
+export const streamingRankBoards: RankBoardTab[] = [
+  {
+    key: 'champions',
+    label: '冠军周数',
+    en: 'NO.1 WEEKS',
+    description: `窗口内累计登顶 #1 的周数 · 共 ${streamingNo1Weeks.size} 首冠军曲`,
+    rows: buildStreamingBoard((id) => streamingNo1Weeks.get(id) ?? 0, {
+      positiveOnly: true,
+      display: (value) => `${value} 周`,
+      note: (fact) => `PEAK #1 · 在榜 ${fact.weeks_in_window} 周 · 最长连续 ${fact.longest_run} 周`,
+    }),
+  },
+  {
+    key: 'weeks',
+    label: '在榜周数',
+    en: 'WEEKS ON CHART',
+    description: `窗口内累计在榜周数 · 共 ${streamingSongCount} 首有流媒轨迹曲目`,
+    rows: buildStreamingBoard((_, fact) => fact.weeks_in_window, {
+      positiveOnly: true,
+      display: (value) => `${value} 周`,
+      note: (fact) => `最长连续 ${fact.longest_run} 周 · TOP 10 ${fact.top10_weeks} 周`,
+    }),
+  },
+  {
+    key: 'streak',
+    label: '最长连续',
+    en: 'LONGEST RUN',
+    description: '单曲连续在流媒体榜的最长周数',
+    rows: buildStreamingBoard((_, fact) => fact.longest_run, {
+      positiveOnly: true,
+      display: (value) => `${value} 周`,
+      note: (fact) => `在榜 ${fact.weeks_in_window} 周 · 回榜 ${fact.reentries} 次`,
+    }),
+  },
+  {
+    key: 'top10',
+    label: 'TOP 10 周数',
+    en: 'TOP 10 WEEKS',
+    description: '进入流媒体榜前十的累计周数',
+    rows: buildStreamingBoard((_, fact) => fact.top10_weeks, {
+      positiveOnly: true,
+      display: (value) => `${value} 周`,
+      note: (fact) => `峰值 #${fact.peak} · TOP 3 ${fact.top3_weeks} 周`,
+    }),
+  },
+  {
+    key: 'top3',
+    label: 'TOP 3 周数',
+    en: 'TOP 3 WEEKS',
+    description: '进入流媒体榜前三的累计周数',
+    rows: buildStreamingBoard((_, fact) => fact.top3_weeks, {
+      positiveOnly: true,
+      display: (value) => `${value} 周`,
+      note: (fact) => `峰值 #${fact.peak} · TOP 10 ${fact.top10_weeks} 周`,
+    }),
+  },
+  {
+    key: 'reentries',
+    label: '回榜次数',
+    en: 'RE-ENTRIES',
+    description: '离榜后重新回到流媒体榜的次数',
+    rows: buildStreamingBoard((_, fact) => fact.reentries, {
+      positiveOnly: true,
+      display: (value) => `${value} 次`,
+      note: (fact) => `在榜 ${fact.weeks_in_window} 周 · 最长连续 ${fact.longest_run} 周`,
+    }),
+  },
+]
